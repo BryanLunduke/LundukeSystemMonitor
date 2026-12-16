@@ -238,8 +238,8 @@ bool parse_pid_stat(const std::string& text, PidStat& out) {
   out.stime = static_cast<uint64_t>(fields[11] < 0 ? 0 : fields[11]);
   out.nice = static_cast<int>(fields[15]);
   out.threads = static_cast<int>(fields[16] < 1 ? 1 : fields[16]);
-  // starttime is the 19th field after state. It identifies an exec so a
-  // reused pid does not keep the previous command line.
+  // starttime is the 19th field after state. It changes when the PID is
+  // reused and stays the same across exec.
   if (n > 18 && fields[18] > 0) out.start = static_cast<uint64_t>(fields[18]);
   return true;
 }

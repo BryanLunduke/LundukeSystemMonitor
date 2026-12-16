@@ -625,6 +625,7 @@ void MainWindow::end_selected(int sig) {
     return;
   }
   const int pid = proc->pid;
+  const uint64_t start = proc->start;
   const std::string name = proc->name;
   if (settings_.confirm_end || sig == SIGKILL) {
     const bool kill = sig == SIGKILL;
@@ -636,7 +637,7 @@ void MainWindow::end_selected(int sig) {
     dialog.add_button(kill ? "_Kill" : "_End Task", Gtk::RESPONSE_OK);
     if (dialog.run() != Gtk::RESPONSE_OK) return;
   }
-  const ActionResult result = signal_process(pid, sig);
+  const ActionResult result = signal_process(pid, sig, start);
   notify(result.message.empty() ? "Could not signal that process" : result.message);
 }
 
@@ -647,7 +648,8 @@ void MainWindow::renice_selected(int nice_value) {
     return;
   }
   const int pid = proc->pid;
-  const ActionResult result = renice_process(pid, nice_value);
+  const uint64_t start = proc->start;
+  const ActionResult result = renice_process(pid, nice_value, start);
   notify(result.message.empty() ? "Could not change priority" : result.message);
 }
 

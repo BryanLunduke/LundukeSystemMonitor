@@ -413,11 +413,13 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
       proc.threads = st.threads;
       proc.utime = st.utime;
       proc.stime = st.stime;
+      proc.start = st.start;
       if (opt.processes == ProcessDetail::Full) {
         bool reused = false;
         if (opt.cache && st.start > 0) {
           auto it = opt.cache->by_pid.find(st.pid);
-          if (it != opt.cache->by_pid.end() && it->second.start == st.start) {
+          if (it != opt.cache->by_pid.end() && it->second.start == st.start &&
+              it->second.comm == st.comm) {
             proc.cmdline = it->second.cmdline;
             proc.name = it->second.name;
             proc.uid = it->second.uid;
@@ -439,6 +441,7 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
           if (opt.cache && st.start > 0) {
             ProcIdentity id;
             id.start = st.start;
+            id.comm = st.comm;
             id.cmdline = proc.cmdline;
             id.name = proc.name;
             id.uid = proc.uid;
@@ -455,7 +458,11 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
       }
       if (prev && sample_gap_ok(dt) && hz > 0) {
         if (const Proc* old = previous(proc.pid)) {
-          proc.cpu = proc_cpu_percent(old->utime + old->stime, proc.utime + proc.stime, dt, hz);
+          // A reused PID starts its clocks over. The previous ticks belong
+          // to a different process, so the first sample stays at zero.
+          if (proc.start > 0 && old->start == proc.start) {
+            proc.cpu = proc_cpu_percent(old->utime + old->stime, proc.utime + proc.stime, dt, hz);
+          }
         }
       }
       snap.thread_count += proc.threads > 0 ? proc.threads : 1;

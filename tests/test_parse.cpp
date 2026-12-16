@@ -544,6 +544,30 @@ int main() {
   if (access("/proc/2", F_OK) == 0 && geteuid() != 0) {
     auto other = lsm::signal_process(2, SIGTERM);
     CHECK(!other.ok);
+    CHECK(other.message.find("own processes") != std::string::npos);
+  }
+  if (geteuid() != 0) {
+    bool saw_other = false;
+    for (const auto& ent : std::filesystem::directory_iterator("/proc")) {
+      const std::string name = ent.path().filename().string();
+      bool digits = !name.empty();
+      for (char c : name) {
+        if (c < '0' || c > '9') digits = false;
+      }
+      if (!digits) continue;
+      const int pid = std::stoi(name);
+      if (pid <= 1) continue;
+      struct stat st {};
+      if (stat(ent.path().c_str(), &st) != 0 || st.st_uid == geteuid()) continue;
+      auto denied = lsm::signal_process(pid, SIGTERM);
+      CHECK(!denied.ok);
+      CHECK(denied.message.find("own processes") != std::string::npos);
+      auto nice = lsm::renice_process(pid, 0);
+      CHECK(!nice.ok);
+      saw_other = true;
+      break;
+    }
+    CHECK(saw_other);
   }
 
   {
@@ -588,6 +612,10 @@ int main() {
     }
     CHECK(child > 0);
     if (child > 0) {
+      auto wrong = lsm::signal_process(child, SIGTERM, 1);
+      CHECK(!wrong.ok);
+      CHECK(wrong.message.find("no longer running") != std::string::npos);
+      CHECK(kill(child, 0) == 0);
       auto bumped = lsm::renice_process(child, 5);
       CHECK(bumped.ok);
       errno = 0;
@@ -598,6 +626,28 @@ int main() {
         CHECK(!denied.ok);
       }
       kill(child, SIGKILL);
+      int status = 0;
+      waitpid(child, &status, 0);
+    }
+  }
+
+  {
+    const pid_t child = fork();
+    if (child == 0) _exit(0);
+    CHECK(child > 0);
+    if (child > 0) {
+      for (int i = 0; i < 50; ++i) {
+        std::ifstream in("/proc/" + std::to_string(child) + "/stat");
+        std::string stat((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const auto close = stat.rfind(')');
+        if (close != std::string::npos && close + 2 < stat.size() && stat[close + 2] == 'Z') break;
+        usleep(10000);
+      }
+      auto term = lsm::signal_process(child, SIGTERM);
+      CHECK(!term.ok);
+      CHECK(term.message.find("zombie") != std::string::npos);
+      auto nice = lsm::renice_process(child, 5);
+      CHECK(!nice.ok);
       int status = 0;
       waitpid(child, &status, 0);
     }
@@ -675,6 +725,74 @@ int main() {
     refresh.slow = true;
     lsm::Snapshot warmed = lsm::sample_once(proc, sys, &execed, refresh);
     CHECK(std::fabs(warmed.temp_c - 61.0) < 0.1);
+  }
+
+  {
+    // Exec keeps starttime and changes comm. The name cache must follow comm.
+    // A later PID reuse (new starttime, much larger tick count) must not
+    // inherit the old CPU baseline.
+    const std::string tree = std::string(dir) + "/ident";
+    std::filesystem::remove_all(tree);
+    std::filesystem::copy(std::string(FIXTURE_DIR), tree, std::filesystem::copy_options::recursive);
+    const std::string proc = tree + "/proc";
+    const std::string sys = tree + "/sys";
+    lsm::ProcCache cache;
+    lsm::SampleOptions full;
+    full.cache = &cache;
+    lsm::Snapshot first = lsm::sample_once(proc, sys, nullptr, full);
+    const lsm::Proc* bash = nullptr;
+    for (const lsm::Proc& row : first.procs) {
+      if (row.pid == 42) bash = &row;
+    }
+    CHECK(bash && bash->name == "bash" && bash->start == 200);
+    {
+      std::ifstream in(proc + "/42/stat");
+      std::string stat((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      in.close();
+      auto at = stat.find("(bash)");
+      CHECK(at != std::string::npos);
+      if (at != std::string::npos) stat.replace(at, 6, "(otherbin)");
+      std::ofstream out(proc + "/42/stat");
+      out << stat;
+      std::ofstream cmd(proc + "/42/cmdline", std::ios::binary);
+      cmd << "/usr/bin/otherbin";
+      cmd.put('\0');
+      cmd << "--flag";
+      cmd.put('\0');
+    }
+    lsm::Snapshot execed = lsm::sample_once(proc, sys, &first, full);
+    const lsm::Proc* renamed = nullptr;
+    for (const lsm::Proc& row : execed.procs) {
+      if (row.pid == 42) renamed = &row;
+    }
+    CHECK(renamed && renamed->name == "otherbin");
+    CHECK(renamed && renamed->cmdline.find("otherbin") != std::string::npos);
+    CHECK(renamed && renamed->start == 200);
+    {
+      std::ifstream in(proc + "/42/stat");
+      std::string stat((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      in.close();
+      auto at = stat.find(" 50 25 ");
+      CHECK(at != std::string::npos);
+      if (at != std::string::npos) stat.replace(at, 7, " 5000 25 ");
+      at = stat.find(" 200 ");
+      CHECK(at != std::string::npos);
+      if (at != std::string::npos) stat.replace(at, 5, " 900 ");
+      std::ofstream out(proc + "/42/stat");
+      out << stat;
+    }
+    lsm::Snapshot reused = lsm::sample_once(proc, sys, &execed, full);
+    const lsm::Proc* newbie = nullptr;
+    for (const lsm::Proc& row : reused.procs) {
+      if (row.pid == 42) newbie = &row;
+    }
+    CHECK(newbie && newbie->start == 900);
+    CHECK(newbie && newbie->cpu == 0);
+    CHECK(!lsm::sample_gap_ok(0));
+    CHECK(!lsm::sample_gap_ok(-5));
+    CHECK(lsm::sample_gap_ok(1));
+    CHECK(lsm::sample_gap_ok(120));
+    CHECK(!lsm::sample_gap_ok(120.1));
   }
 
   {
