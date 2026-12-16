@@ -5,6 +5,8 @@
 
 #include "format.hpp"
 
+#include <pango/pangocairo.h>
+
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -200,6 +202,11 @@ void FrameCache::clear() {
   key = -1;
 }
 
+void design_text_resolution(const Glib::RefPtr<Pango::Layout>& layout) {
+  if (!layout) return;
+  pango_cairo_context_set_resolution(layout->get_context()->gobj(), 96.0);
+}
+
 void log_frame(const char* page, gint64 started_us) {
   static int enabled = -1;
   if (enabled < 0) enabled = g_getenv("LUNDUKE_SYSMON_FRAME") != nullptr ? 1 : 0;
@@ -237,6 +244,7 @@ int show_text(Gtk::Widget& widget, const Cairo::RefPtr<Cairo::Context>& cr, cons
   }
   if (!layout) {
     layout = widget.create_pango_layout(text);
+    design_text_resolution(layout);
     layout->set_font_description(Pango::FontDescription(font));
     if (max_w > 2) {
       layout->set_width(static_cast<int>(max_w * PANGO_SCALE));

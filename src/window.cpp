@@ -110,6 +110,7 @@ bool TabStrip::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     double x = 12;
     for (int i = 0; i < 5; ++i) {
       auto layout = create_pango_layout(labels[i]);
+      design_text_resolution(layout);
       Pango::FontDescription font("DejaVu Sans Bold 8");
       layout->set_font_description(font);
       if (letter_space > 0) {
@@ -132,6 +133,7 @@ bool TabStrip::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     const bool on = page_ == kPages[i];
     const Rgb color = on ? colors[i] : theme::muted;
     auto layout = create_pango_layout(labels[i]);
+    design_text_resolution(layout);
     Pango::FontDescription font("DejaVu Sans Bold 8");
     layout->set_font_description(font);
     if (letter > 0) {
