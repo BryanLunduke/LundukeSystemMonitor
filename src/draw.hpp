@@ -7,6 +7,7 @@
 #include <cairomm/surface.h>
 #include <glib.h>
 #include <gtkmm/widget.h>
+#include <pangomm/layout.h>
 
 #include <string>
 #include <vector>
@@ -81,6 +82,10 @@ struct FrameCache {
 };
 
 void log_frame(const char* page, gint64 started_us);
+
+// Custom panels are laid out in pixels for a 96 DPI screen. A scaled display
+// otherwise enlarges the point size and the labels collide.
+void design_text_resolution(const Glib::RefPtr<Pango::Layout>& layout);
 
 int show_text(Gtk::Widget& widget, const Cairo::RefPtr<Cairo::Context>& cr, const std::string& text,
               double x, double y, const std::string& font, Rgb color, Align align = Align::Left,

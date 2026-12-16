@@ -14,6 +14,11 @@
     <binary>lunduke-system-monitor</binary>
   </provides>
   <releases>
+    <release version="0.3.8" date="2026-12-16">
+      <description>
+        <p>Panel text keeps its design size on a scaled display, so the page tabs and graph titles no longer overlap.</p>
+      </description>
+    </release>
     <release version="0.3.7" date="2026-12-16">
       <description>
         <p>A long process list redraws the visible rows. A list of a thousand processes no longer repaints every row on each sample.</p>
