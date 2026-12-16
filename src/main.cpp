@@ -17,6 +17,7 @@
 
 #include <clocale>
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 #include <string>
 #include <unistd.h>
@@ -187,8 +188,17 @@ int main(int argc, char** argv) {
         std::cerr << "geometry looks like 480x400\n";
         return 2;
       }
-    } else if (arg == "--interval-ms" && i + 1 < argc) {
-      interval = std::stoi(argv[++i]);
+    } else if (arg == "--interval-ms") {
+      if (i + 1 >= argc) {
+        std::cerr << "interval looks like 1000\n";
+        return 2;
+      }
+      try {
+        interval = std::stoi(argv[++i]);
+      } catch (const std::exception&) {
+        std::cerr << "interval looks like 1000\n";
+        return 2;
+      }
     } else if (arg == "--startup-timing") timing = true;
     else forwarded.push_back(argv[i]);
   }

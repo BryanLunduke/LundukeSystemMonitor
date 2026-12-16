@@ -56,7 +56,9 @@ bool Sampler::set_detail(int detail) {
   const bool increasing = detail > previous;
   const int token = kick_.fetch_add(1) + 1;
   cv_.notify_all();
-  if (!increasing || !thread_.joinable()) return false;
+  // While updates are paused the sampler will not publish, so waiting would
+  // freeze the window for the whole timeout. The new detail is used on resume.
+  if (!increasing || !thread_.joinable() || paused_.load()) return false;
   std::unique_lock<std::mutex> lock(wait_mu_);
   cv_done_.wait_for(lock, std::chrono::milliseconds(500), [this, token] {
     return stop_.load() || done_kick_ >= token;

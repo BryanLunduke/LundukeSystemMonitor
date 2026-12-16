@@ -194,6 +194,67 @@ int main() {
   auto all = lsm::flatten_processes(procs, "", lsm::SortKey::Cpu, true, false);
   CHECK(all.size() == 3);
   CHECK(procs[static_cast<std::size_t>(all[0].index)].pid == 3);
+  init.user = "root";
+  init.rss_bytes = 100;
+  bash.user = "ada";
+  bash.rss_bytes = 40;
+  fox.user = "ada";
+  fox.rss_bytes = 80;
+  procs = {init, bash, fox};
+  auto by_name = lsm::flatten_processes(procs, "", lsm::SortKey::Name, false, false);
+  CHECK(procs[static_cast<std::size_t>(by_name[0].index)].name == "bash");
+  CHECK(procs[static_cast<std::size_t>(by_name[2].index)].name == "init");
+  auto by_name_desc = lsm::flatten_processes(procs, "", lsm::SortKey::Name, true, false);
+  CHECK(procs[static_cast<std::size_t>(by_name_desc[0].index)].name == "init");
+  auto by_pid = lsm::flatten_processes(procs, "", lsm::SortKey::Pid, false, false);
+  CHECK(procs[static_cast<std::size_t>(by_pid[0].index)].pid == 1);
+  CHECK(procs[static_cast<std::size_t>(by_pid[2].index)].pid == 3);
+  auto by_pid_desc = lsm::flatten_processes(procs, "", lsm::SortKey::Pid, true, false);
+  CHECK(procs[static_cast<std::size_t>(by_pid_desc[0].index)].pid == 3);
+  auto by_user = lsm::flatten_processes(procs, "", lsm::SortKey::User, false, false);
+  CHECK(procs[static_cast<std::size_t>(by_user[0].index)].user == "ada");
+  CHECK(procs[static_cast<std::size_t>(by_user[2].index)].user == "root");
+  auto by_mem = lsm::flatten_processes(procs, "", lsm::SortKey::Mem, true, false);
+  CHECK(procs[static_cast<std::size_t>(by_mem[0].index)].rss_bytes == 100);
+  CHECK(procs[static_cast<std::size_t>(by_mem[2].index)].rss_bytes == 40);
+  auto by_cpu_asc = lsm::flatten_processes(procs, "", lsm::SortKey::Cpu, false, true);
+  CHECK(procs[static_cast<std::size_t>(by_cpu_asc[0].index)].name == "init");
+  CHECK(procs[static_cast<std::size_t>(by_cpu_asc[1].index)].name == "bash");
+  CHECK(procs[static_cast<std::size_t>(by_cpu_asc[2].index)].name == "firefox");
+  auto literal = lsm::flatten_processes(procs, ".*[", lsm::SortKey::Name, true, false);
+  CHECK(literal.empty());
+  lsm::Proc cafe;
+  cafe.pid = 9;
+  cafe.ppid = 1;
+  cafe.name = "caf\xc3\xa9";
+  procs.push_back(cafe);
+  auto uni = lsm::flatten_processes(procs, "caf\xc3\xa9", lsm::SortKey::Name, true, false);
+  CHECK(uni.size() == 1);
+  CHECK(procs[static_cast<std::size_t>(uni[0].index)].pid == 9);
+  std::vector<lsm::Proc> crowd;
+  crowd.reserve(1000);
+  for (int i = 0; i < 1000; ++i) {
+    lsm::Proc proc;
+    proc.pid = i + 1;
+    proc.ppid = i == 0 ? 0 : 1;
+    proc.name = "p" + std::to_string(proc.pid);
+    proc.cpu = static_cast<double>(i % 50);
+    crowd.push_back(proc);
+  }
+  auto crowd_rows = lsm::flatten_processes(crowd, "", lsm::SortKey::Cpu, true, true);
+  CHECK(crowd_rows.size() == 1000);
+  std::string dev = "Inter-|   Receive                                                |  Transmit\n"
+                    " face |bytes    packets errs drop fifo frame compressed multicast|bytes    "
+                    "packets errs drop fifo colls carrier compressed\n";
+  for (int i = 0; i < 40; ++i) {
+    dev += " eth" + std::to_string(i) + ": " + std::to_string(1000 + i) +
+           " 1 0 0 0 0 0 0 10 1 0 0 0 0 0 0\n";
+  }
+  std::vector<lsm::Iface> many_if;
+  CHECK(lsm::parse_netdev(dev, many_if));
+  CHECK(many_if.size() == 40);
+  many_if.pop_back();
+  CHECK(many_if.size() == 39);
 
   CHECK(lsm::format_bytes(512) == "512 B");
   CHECK(lsm::format_bytes(9.4 * 1024 * 1024) == "9.4 MB");
