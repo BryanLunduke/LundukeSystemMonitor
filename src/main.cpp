@@ -8,6 +8,7 @@
 #include "window.hpp"
 
 #include <gdk/gdk.h>
+#include <glib-unix.h>
 #include <gdkmm/pixbuf.h>
 #include <glibmm/fileutils.h>
 #include <glibmm/main.h>
@@ -17,6 +18,7 @@
 #include <gtkmm/window.h>
 
 #include <clocale>
+#include <csignal>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -25,6 +27,11 @@
 #include <vector>
 
 namespace {
+
+extern "C" gboolean quit_on_signal(gpointer data) {
+  static_cast<Gtk::Window*>(data)->close();
+  return G_SOURCE_REMOVE;
+}
 
 const char kCss[] =
     ".lsm-body, .lsm-page, .lsm-stack {\n"
@@ -184,6 +191,9 @@ int main(int argc, char** argv) {
   int count = static_cast<int>(forwarded.size());
   char** args = forwarded.data();
   Gtk::Main kit(count, args);
+  // gtk_init applies the environment locale and undoes the C numeric locale
+  // set above, so "1.2" would be printed "1,2".
+  std::setlocale(LC_NUMERIC, "C");
   load_icon();
   try {
     auto css = Gtk::CssProvider::create();
@@ -206,6 +216,8 @@ int main(int argc, char** argv) {
   if (parsed.interval_ms > 0) settings.interval_ms = parsed.interval_ms;
 
   lsm::MainWindow window(settings);
+  g_unix_signal_add(SIGTERM, quit_on_signal, &window);
+  g_unix_signal_add(SIGINT, quit_on_signal, &window);
   if (timing) {
     lsm::set_timing_origin(started);
     window.signal_map().connect([started] {
