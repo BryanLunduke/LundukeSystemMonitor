@@ -50,6 +50,31 @@ bool TabStrip::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   const char* labels[] = {"OVERVIEW", "CPU", "MEMORY", "NETWORK", "PROCESSES"};
   const Rgb colors[] = {theme::green, theme::green, theme::magenta, theme::cyan, theme::amber};
   hits_.clear();
+  // Letter-spacing is dropped when the strip is narrower than the labels,
+  // so PROCESSES is not clipped at the window's minimum size.
+  int letter = 1400;
+  int gap = 18;
+  auto total_width = [&](int letter_space, int gap_px) {
+    double x = 12;
+    for (int i = 0; i < 5; ++i) {
+      auto layout = create_pango_layout(labels[i]);
+      Pango::FontDescription font("DejaVu Sans Bold 8");
+      layout->set_font_description(font);
+      if (letter_space > 0) {
+        Pango::AttrList attrs;
+        auto spacing = Pango::Attribute::create_attr_letter_spacing(letter_space);
+        attrs.insert(spacing);
+        layout->set_attributes(attrs);
+      }
+      int tw = 0;
+      int th = 0;
+      layout->get_pixel_size(tw, th);
+      x += tw + gap_px;
+    }
+    return x;
+  };
+  while (letter > 0 && total_width(letter, gap) > W - 4) letter -= 200;
+  while (gap > 8 && total_width(letter, gap) > W - 4) gap -= 2;
   double x = 12;
   for (int i = 0; i < 5; ++i) {
     const bool on = page_ == kPages[i];
@@ -57,10 +82,12 @@ bool TabStrip::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     auto layout = create_pango_layout(labels[i]);
     Pango::FontDescription font("DejaVu Sans Bold 8");
     layout->set_font_description(font);
-    Pango::AttrList attrs;
-    auto spacing = Pango::Attribute::create_attr_letter_spacing(1400);
-    attrs.insert(spacing);
-    layout->set_attributes(attrs);
+    if (letter > 0) {
+      Pango::AttrList attrs;
+      auto spacing = Pango::Attribute::create_attr_letter_spacing(letter);
+      attrs.insert(spacing);
+      layout->set_attributes(attrs);
+    }
     int tw = 0;
     int th = 0;
     layout->get_pixel_size(tw, th);
@@ -75,7 +102,7 @@ bool TabStrip::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
       cr->stroke();
     }
     hits_.push_back(Hit{kPages[i], x - 6, x + tw + 10});
-    x += tw + 18;
+    x += tw + gap;
   }
   cr->set_source_rgba(theme::muted.r, theme::muted.g, theme::muted.b, 0.25);
   cr->set_line_width(1);

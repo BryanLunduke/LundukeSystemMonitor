@@ -67,7 +67,7 @@ bool OverviewPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   const Rgb cpu_color = cpu_hot ? mix_rgb(theme::green, theme::amber, 0.35 + 0.65 * alert_) : theme::green;
   const std::string cpu_pct = snap_ && snap_->has_delta ? format_percent_int(snap_->cpu_busy) : "—";
   show_text(*this, cr, cpu_pct, cpu_r.x + cpu_r.w - 10, cpu_r.y + 4, hero, cpu_color, Align::Right);
-  if (hist_) stroke_series(cr, cpu_g, hist_->cpu, 0, 1, cpu_color, 1.6, false, true, History::cap);
+  if (hist_) stroke_series(cr, cpu_g, hist_->cpu, 0, 1, cpu_color, 1.6, false, true);
 
   if (snap_ && snap_->mem_total > 0) {
     const uint64_t used =
@@ -84,7 +84,7 @@ bool OverviewPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   } else {
     show_text(*this, cr, "—", mem_r.x + mem_r.w - 10, mem_r.y + 4, hero, theme::magenta, Align::Right);
   }
-  if (hist_) stroke_series(cr, mem_g, hist_->mem, 0, 1, theme::magenta, 1.6, false, true, History::cap);
+  if (hist_) stroke_series(cr, mem_g, hist_->mem, 0, 1, theme::magenta, 1.6, false, true);
 
   if (snap_ && snap_->has_delta) {
     const std::string down = std::string("↓ ") + format_rate(snap_->rx_bps);
@@ -96,7 +96,7 @@ bool OverviewPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   } else {
     show_text(*this, cr, "—", net_r.x + net_r.w - 10, net_r.y + 6, hero, theme::cyan, Align::Right);
   }
-  if (hist_) stroke_mirror(cr, net_g, hist_->rx, hist_->tx, theme::cyan, theme::magenta, History::cap);
+  if (hist_) stroke_mirror(cr, net_g, hist_->rx, hist_->tx, theme::cyan, theme::magenta);
   log_frame("overview", t0);
   return false;
 }

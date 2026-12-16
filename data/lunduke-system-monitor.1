@@ -30,10 +30,10 @@ window adds PID, user, and a Net column.
 .PP
 View > Pause Updates (Ctrl+P) freezes sampling so a spike can be read.
 File > Save Snapshot writes the current readings to a text file.
-Graphs use a fixed time axis. CPU and memory use a 0 to 100 percent scale,
-with a fill under the line. Network receive and send share a centre line,
-and a small rate stays near that line. Per-core meters are percentages in
-core order.
+The samples on hand span each graph, oldest at the left and newest at the
+right. CPU and memory use a 0 to 100 percent scale, with a fill under the
+line. Network receive and send share a centre line, and a small rate stays
+near that line. Per-core meters are percentages in core order.
 .PP
 Samples are taken on a background thread so the window stays responsive.
 The default interval is one second. Disk counters from

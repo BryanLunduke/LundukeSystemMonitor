@@ -3,7 +3,7 @@
 project(
   'lunduke-system-monitor',
   'cpp',
-  version: '0.3.0',
+  version: '0.3.1',
   license: 'GPL-3.0-or-later',
   meson_version: '>=0.56.0',
   default_options: [
@@ -37,6 +37,15 @@ test_parse = executable(
 )
 test('parsers', test_parse, timeout: 60)
 
+test_draw = executable(
+  'test_draw',
+  'tests/test_draw.cpp',
+  'src/draw.cpp',
+  include_directories: inc,
+  dependencies: [gtkmm],
+)
+test('history-draw', test_draw, timeout: 30)
+
 app_src = files(
   'src/main.cpp',
   'src/window.cpp',
@@ -59,6 +68,17 @@ monitor = executable(
 )
 
 lsan = 'LSAN_OPTIONS=suppressions=' + meson.project_source_root() / 'tests/lsan.supp'
+xdotool = find_program('xdotool', required: false)
+if xdotool.found()
+  test(
+    'exercise',
+    find_program('sh'),
+    args: [meson.current_source_dir() / 'tests/exercise.sh', monitor.full_path()],
+    timeout: 60,
+    is_parallel: false,
+    env: [lsan],
+  )
+endif
 test(
   'ui-smoke',
   find_program('sh'),

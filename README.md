@@ -4,7 +4,7 @@ The default system monitor for LCOS. It is a GTK 3 application with a
 classic menu bar and a small dark window: Overview, CPU, Memory, Network,
 and Processes.
 
-Version 0.3.0. License: GPL-3.0-or-later.
+Version 0.3.1. License: GPL-3.0-or-later.
 
 ## What it shows
 
@@ -26,7 +26,8 @@ Version 0.3.0. License: GPL-3.0-or-later.
 
 View > Pause Updates (Ctrl+P) freezes the display. File > Save Snapshot writes
 the current readings to a text file. CPU and memory lines use a 0–100%
-scale, with a fill under the line, on a fixed time axis. Network receive
+scale, with a fill under the line. The samples on hand span the full width
+of the graph, oldest at the left and newest at the right. Network receive
 and send share a centre line, and a small rate stays near that line.
 Per-core meters are separate lamps labelled with their percent, in core
 order. A process that just appeared is tinted for a few seconds, and the
@@ -63,4 +64,4 @@ The binary is `build/lunduke-system-monitor`.
 ./packaging/build-deb.sh
 ```
 
-That produces `lunduke-system-monitor_0.3.0-1_amd64.deb`.
+That produces `lunduke-system-monitor_0.3.1-1_amd64.deb`.

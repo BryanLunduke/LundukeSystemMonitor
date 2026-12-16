@@ -58,15 +58,15 @@ inline Rgb mix_rgb(Rgb a, Rgb b, double t) {
   return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
 }
 
-// slots is the history length the x axis represents. Samples sit on that
-// fixed clock, newest at the right, so a short history is not stretched
-// into a diagonal across the whole graph. fill paints under the line.
+// Samples on hand span the whole plot. The oldest is at the left edge and the
+// newest is at the right, so a short history is still a graph and not a mark
+// in the corner. fill paints under the line down to the 0% baseline.
 void stroke_series(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
                    const std::vector<double>& values, double ymin, double ymax, Rgb color,
-                   double width, bool dashed, bool fill, int slots);
+                   double width, bool dashed, bool fill);
 void stroke_mirror(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
                    const std::vector<double>& above, const std::vector<double>& below, Rgb above_color,
-                   Rgb below_color, int slots);
+                   Rgb below_color);
 
 struct FrameCache {
   Cairo::RefPtr<Cairo::ImageSurface> surface;

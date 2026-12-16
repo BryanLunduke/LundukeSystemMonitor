@@ -8,11 +8,15 @@
 #include "settings.hpp"
 
 #include <signal.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -245,6 +249,18 @@ int main() {
   }
   CHECK(eth_up);
   CHECK(!snap.has_delta);
+  const std::string summary = lsm::summary_text(snap, lsm::Page::Network, nullptr);
+  CHECK(summary.find("Lunduke System Monitor") != std::string::npos);
+  CHECK(summary.find("Network eth0:") != std::string::npos);
+  CHECK(summary.find("Processes:") != std::string::npos);
+  CHECK(summary.find("Disk:") != std::string::npos);
+  {
+    const std::string path = std::string(dir) + "/snapshot.txt";
+    std::ofstream out(path);
+    out << summary;
+    out.close();
+    CHECK(std::filesystem::file_size(path) > 40);
+  }
   lsm::Snapshot again =
       lsm::sample_once(std::string(FIXTURE_DIR) + "/proc", std::string(FIXTURE_DIR) + "/sys", &snap);
   CHECK(again.has_delta);
@@ -293,6 +309,182 @@ int main() {
     auto denied = lsm::renice_process(static_cast<int>(getpid()), -1);
     CHECK(!denied.ok);
     lsm::renice_process(static_cast<int>(getpid()), 0);
+  }
+
+  CHECK(!lsm::sample_gap_ok(0));
+  CHECK(!lsm::sample_gap_ok(-4));
+  CHECK(!lsm::sample_gap_ok(600));
+  CHECK(lsm::sample_gap_ok(1));
+  CHECK(lsm::sample_gap_ok(30));
+
+  lsm::History hist;
+  for (int i = 0; i < 120; ++i) hist.push(i, 0, 0.5, 0.6, 1000, 2000);
+  CHECK(hist.cpu.size() == lsm::History::cap);
+  CHECK(hist.mem.size() == lsm::History::cap);
+  CHECK(hist.cpu.front() == 120 - static_cast<double>(lsm::History::cap));
+  CHECK(hist.cpu.back() == 119);
+  CHECK(hist.rx.back() == 1000);
+  CHECK(hist.tx.back() == 2000);
+
+  lsm::CpuTimes wrapped = cpus[0];
+  wrapped.user = 1;
+  wrapped.idle = 1;
+  lsm::cpu_delta(wrapped, cpus[0]);
+  CHECK(wrapped.busy == 0);
+  CHECK(lsm::proc_cpu_percent(5000, 10, 1.0, 100) == 0);
+  CHECK(lsm::proc_cpu_percent(0, 50, 600.0, 100) < 1.0);
+
+  lsm::MemRaw noswap;
+  CHECK(lsm::parse_meminfo("MemTotal: 8000 kB\nMemFree: 1000 kB\nMemAvailable: 2000 kB\n", noswap));
+  CHECK(noswap.swap_total == 0);
+  CHECK(noswap.swap_free == 0);
+  lsm::MemParts noswap_parts = lsm::mem_parts(noswap);
+  CHECK(noswap_parts.apps + noswap_parts.kernel + noswap_parts.shared + noswap_parts.cache +
+            noswap_parts.free ==
+        noswap.total);
+
+  {
+    const std::string tree = std::string(dir) + "/tree";
+    std::filesystem::remove_all(tree);
+    std::filesystem::copy(std::string(FIXTURE_DIR), tree, std::filesystem::copy_options::recursive);
+    {
+      std::ofstream stat(tree + "/proc/stat");
+      stat << "cpu  1000 0 500 8500 0 100 50 0 0 0\n";
+      for (int i = 69; i >= 0; --i) {
+        stat << "cpu" << i << " 10 0 10 100 0 0 0 0 0 0\n";
+      }
+      stat << "intr 1\nctxt 1\nbtime 1\nprocesses 1\nprocs_running 1\nprocs_blocked 0\n";
+    }
+    lsm::Snapshot many =
+        lsm::sample_once(tree + "/proc", tree + "/sys", nullptr);
+    CHECK(many.cpus.size() == 71);
+    CHECK(many.cpus[1].name == "cpu0");
+    CHECK(many.cpus[2].name == "cpu1");
+    CHECK(many.cpus[10].name == "cpu9");
+    CHECK(many.cpus[70].name == "cpu69");
+
+    const std::string empty_sys = std::string(dir) + "/no-sys";
+    std::filesystem::create_directory(empty_sys);
+    lsm::Snapshot cold = lsm::sample_once(tree + "/proc", empty_sys, nullptr);
+    CHECK(cold.temp_c < 0);
+
+    usleep(20000);
+    lsm::Snapshot first = lsm::sample_once(tree + "/proc", tree + "/sys", nullptr);
+    {
+      std::ofstream dev(tree + "/proc/net/dev");
+      dev << "Inter-|   Receive                                                |  Transmit\n"
+          << " face |bytes    packets errs drop fifo frame compressed multicast|bytes    "
+             "packets errs drop fifo colls carrier compressed\n"
+          << "    lo: 1000 10 0 0 0 0 0 0 2000 10 0 0 0 0 0 0\n"
+          << "  eth0: 100 1 0 0 0 0 0 0 50 1 0 0 0 0 0 0\n"
+          << " wlan0: 1500 5 0 0 0 0 0 0 800 4 0 0 0 0 0 0\n";
+    }
+    lsm::Snapshot wrapped_net = lsm::sample_once(tree + "/proc", tree + "/sys", &first);
+    bool saw_eth = false;
+    for (const lsm::Iface& iface : wrapped_net.ifaces) {
+      if (iface.name == "eth0") {
+        saw_eth = true;
+        CHECK(iface.rx_bps < 1000);
+        CHECK(iface.tx_bps < 1000);
+      }
+    }
+    CHECK(saw_eth);
+    CHECK(wrapped_net.rx_bps < 1.0e9);
+
+    {
+      std::ofstream dev(tree + "/proc/net/dev");
+      dev << "Inter-|   Receive                                                |  Transmit\n"
+          << " face |bytes    packets errs drop fifo frame compressed multicast|bytes    "
+             "packets errs drop fifo colls carrier compressed\n"
+          << "    lo: 1000 10 0 0 0 0 0 0 2000 10 0 0 0 0 0 0\n"
+          << " wlan0: 9000 5 0 0 0 0 0 0 4000 4 0 0 0 0 0 0\n";
+    }
+    lsm::Snapshot gone_if = lsm::sample_once(tree + "/proc", tree + "/sys", &wrapped_net);
+    bool still_eth = false;
+    for (const lsm::Iface& iface : gone_if.ifaces) {
+      if (iface.name == "eth0") still_eth = true;
+    }
+    CHECK(!still_eth);
+    CHECK(gone_if.primary_iface == "wlan0");
+    CHECK(gone_if.rx_bps < 1.0e9);
+  }
+
+  {
+    lsm::Settings good;
+    good.width = 800;
+    good.height = 500;
+    good.save();
+    chmod(lsm::config_directory().c_str(), 0555);
+    lsm::Settings blocked;
+    blocked.width = 999;
+    blocked.save();
+    lsm::Settings kept;
+    kept.load();
+    CHECK(kept.width == 800);
+    CHECK(kept.height == 500);
+    chmod(lsm::config_directory().c_str(), 0700);
+  }
+
+  if (access("/proc/2", F_OK) == 0 && geteuid() != 0) {
+    auto other = lsm::signal_process(2, SIGTERM);
+    CHECK(!other.ok);
+  }
+
+  {
+    const pid_t child = fork();
+    if (child == 0) {
+      sleep(30);
+      _exit(0);
+    }
+    CHECK(child > 0);
+    if (child > 0) {
+      auto term = lsm::signal_process(child, SIGTERM);
+      CHECK(term.ok);
+      int status = 0;
+      CHECK(waitpid(child, &status, 0) == child);
+      CHECK(WIFSIGNALED(status));
+      auto after = lsm::signal_process(child, SIGTERM);
+      CHECK(!after.ok);
+    }
+  }
+
+  {
+    const pid_t child = fork();
+    if (child == 0) {
+      sleep(30);
+      _exit(0);
+    }
+    CHECK(child > 0);
+    if (child > 0) {
+      auto killed = lsm::signal_process(child, SIGKILL);
+      CHECK(killed.ok);
+      int status = 0;
+      CHECK(waitpid(child, &status, 0) == child);
+      CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+    }
+  }
+
+  {
+    const pid_t child = fork();
+    if (child == 0) {
+      sleep(30);
+      _exit(0);
+    }
+    CHECK(child > 0);
+    if (child > 0) {
+      auto bumped = lsm::renice_process(child, 5);
+      CHECK(bumped.ok);
+      errno = 0;
+      const int nice_now = getpriority(PRIO_PROCESS, child);
+      CHECK(errno == 0 && nice_now == 5);
+      if (geteuid() != 0) {
+        auto denied = lsm::renice_process(child, -5);
+        CHECK(!denied.ok);
+      }
+      kill(child, SIGKILL);
+      int status = 0;
+      waitpid(child, &status, 0);
+    }
   }
 
   if (failures) {

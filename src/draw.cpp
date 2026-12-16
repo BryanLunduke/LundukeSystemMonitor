@@ -42,16 +42,17 @@ double series_y(Rect rect, double t, bool from_center, bool downward) {
   return rect.y + rect.h - kPlotInset - t * inner;
 }
 
+double series_x(Rect rect, std::size_t i, std::size_t n) {
+  if (n < 2) return rect.x + rect.w;
+  return rect.x + rect.w * static_cast<double>(i) / static_cast<double>(n - 1);
+}
+
 void build_series(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
                   const std::vector<double>& values, double ymin, double ymax, bool from_center,
-                  bool downward, int slots) {
+                  bool downward) {
   if (values.size() < 2 || rect.w < 2 || rect.h < 2) return;
   const std::size_t n = values.size();
-  const double denom = slots > 1 ? static_cast<double>(slots - 1) : static_cast<double>(n - 1);
-  const double origin = slots > 1 ? static_cast<double>(slots) - static_cast<double>(n) : 0;
-  auto x_of = [&](std::size_t i) {
-    return rect.x + rect.w * (origin + static_cast<double>(i)) / denom;
-  };
+  auto x_of = [&](std::size_t i) { return series_x(rect, i, n); };
   auto y_of = [&](double v) {
     return series_y(rect, unit_scale(v, ymin, ymax), from_center, downward);
   };
@@ -61,20 +62,18 @@ void build_series(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
 
 void glow_stroke(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, const std::vector<double>& values,
                  double ymin, double ymax, Rgb color, double width, bool dashed, bool from_center,
-                 bool downward, bool fill, int slots) {
+                 bool downward, bool fill) {
   if (values.empty() || rect.w < 2 || rect.h < 2) return;
   cr->save();
   cr->rectangle(rect.x, rect.y, rect.w, rect.h);
   cr->clip();
   cr->set_line_join(Cairo::LINE_JOIN_ROUND);
   cr->set_line_cap(Cairo::LINE_CAP_ROUND);
-  auto path = [&]() { build_series(cr, rect, values, ymin, ymax, from_center, downward, slots); };
+  auto path = [&]() { build_series(cr, rect, values, ymin, ymax, from_center, downward); };
   if (fill && !from_center && values.size() >= 2) {
     path();
-    const double denom = slots > 1 ? static_cast<double>(slots - 1) : static_cast<double>(values.size() - 1);
-    const double origin = slots > 1 ? static_cast<double>(slots) - static_cast<double>(values.size()) : 0;
-    const double x1 = rect.x + rect.w * (origin + static_cast<double>(values.size() - 1)) / denom;
-    const double x0 = rect.x + rect.w * origin / denom;
+    const double x0 = series_x(rect, 0, values.size());
+    const double x1 = series_x(rect, values.size() - 1, values.size());
     const double base = series_y(rect, 0, false, false);
     cr->line_to(x1, base);
     cr->line_to(x0, base);
@@ -95,8 +94,7 @@ void glow_stroke(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, const std::
   cr->stroke();
   if (!dashed) {
     const double t = unit_scale(values.back(), ymin, ymax);
-    const double denom = slots > 1 ? static_cast<double>(slots - 1) : 1;
-    const double x = rect.x + rect.w * (slots > 1 ? static_cast<double>(slots - 1) / denom : 1);
+    const double x = series_x(rect, values.size() - 1, values.size());
     const double y = series_y(rect, t, from_center, downward);
     cr->arc(x - 1.5, y, 2.2, 0, 2 * kPi);
     cr->set_source_rgba(color.r, color.g, color.b, 0.95);
@@ -149,13 +147,13 @@ void draw_grid(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, Rgb accent) {
 
 void stroke_series(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
                    const std::vector<double>& values, double ymin, double ymax, Rgb color,
-                   double width, bool dashed, bool fill, int slots) {
-  glow_stroke(cr, rect, values, ymin, ymax, color, width, dashed, false, false, fill, slots);
+                   double width, bool dashed, bool fill) {
+  glow_stroke(cr, rect, values, ymin, ymax, color, width, dashed, false, false, fill);
 }
 
 void stroke_mirror(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
                    const std::vector<double>& above, const std::vector<double>& below, Rgb above_color,
-                   Rgb below_color, int slots) {
+                   Rgb below_color) {
   if (rect.empty()) return;
   // A 1 byte/s floor pinned any real trickle to the top and bottom edges.
   // 64 KiB/s keeps a few KB/s near the centre line; larger bursts still fill it.
@@ -173,8 +171,8 @@ void stroke_mirror(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
   cr->line_to(rect.x + rect.w, mid);
   cr->stroke();
   cr->restore();
-  glow_stroke(cr, rect, above, 0, peak, above_color, 1.4, false, true, false, false, slots);
-  glow_stroke(cr, rect, below, 0, peak, below_color, 1.3, false, true, true, false, slots);
+  glow_stroke(cr, rect, above, 0, peak, above_color, 1.4, false, true, false, false);
+  glow_stroke(cr, rect, below, 0, peak, below_color, 1.3, false, true, true, false);
 }
 
 Cairo::RefPtr<Cairo::Context> FrameCache::begin(int width, int height, int variant) {
