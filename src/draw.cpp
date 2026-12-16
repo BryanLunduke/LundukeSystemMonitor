@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <vector>
 
 namespace lsm {
 namespace {
@@ -192,6 +193,13 @@ void FrameCache::paint(const Cairo::RefPtr<Cairo::Context>& cr) const {
   cr->paint();
 }
 
+void FrameCache::clear() {
+  surface.clear();
+  w = 0;
+  h = 0;
+  key = -1;
+}
+
 void log_frame(const char* page, gint64 started_us) {
   static int enabled = -1;
   if (enabled < 0) enabled = g_getenv("LUNDUKE_SYSMON_FRAME") != nullptr ? 1 : 0;
@@ -202,15 +210,42 @@ void log_frame(const char* page, gint64 started_us) {
 int show_text(Gtk::Widget& widget, const Cairo::RefPtr<Cairo::Context>& cr, const std::string& text,
               double x, double y, const std::string& font, Rgb color, Align align, double max_w) {
   if (text.empty()) return 0;
-  auto layout = widget.create_pango_layout(text);
-  layout->set_font_description(Pango::FontDescription(font));
-  if (max_w > 2) {
-    layout->set_width(static_cast<int>(max_w * PANGO_SCALE));
-    layout->set_ellipsize(Pango::ELLIPSIZE_END);
-  }
+  // Repeated labels ("70%", "1.2 KB/s", uptime) otherwise build a new Pango
+  // layout on every redraw. The cache is UI-thread only.
+  struct Cached {
+    const Gtk::Widget* widget = nullptr;
+    std::string text;
+    std::string font;
+    int max_w = 0;
+    Glib::RefPtr<Pango::Layout> layout;
+    int tw = 0;
+    int th = 0;
+  };
+  static std::vector<Cached> cache;
+  const int width_key = max_w > 2 ? static_cast<int>(max_w) : 0;
+  Glib::RefPtr<Pango::Layout> layout;
   int tw = 0;
   int th = 0;
-  layout->get_pixel_size(tw, th);
+  for (std::size_t i = 0; i < cache.size(); ++i) {
+    const Cached& hit = cache[i];
+    if (hit.widget == &widget && hit.max_w == width_key && hit.font == font && hit.text == text) {
+      layout = hit.layout;
+      tw = hit.tw;
+      th = hit.th;
+      break;
+    }
+  }
+  if (!layout) {
+    layout = widget.create_pango_layout(text);
+    layout->set_font_description(Pango::FontDescription(font));
+    if (max_w > 2) {
+      layout->set_width(static_cast<int>(max_w * PANGO_SCALE));
+      layout->set_ellipsize(Pango::ELLIPSIZE_END);
+    }
+    layout->get_pixel_size(tw, th);
+    cache.insert(cache.begin(), Cached{&widget, text, font, width_key, layout, tw, th});
+    if (cache.size() > 48) cache.pop_back();
+  }
   double dx = x;
   if (align == Align::Right) dx = x - tw;
   else if (align == Align::Center) dx = x - tw / 2.0;

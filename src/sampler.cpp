@@ -48,6 +48,16 @@ void Sampler::set_paused(bool paused) {
   cv_.notify_all();
 }
 
+void Sampler::set_detail(int detail) {
+  if (detail < 0) detail = 0;
+  if (detail > 2) detail = 2;
+  const int previous = detail_.exchange(detail);
+  if (previous != detail) {
+    kick_.fetch_add(1);
+    cv_.notify_all();
+  }
+}
+
 Snapshot Sampler::latest() const {
   std::lock_guard<std::mutex> lock(data_mu_);
   return latest_;
@@ -63,7 +73,17 @@ void Sampler::run() {
       continue;
     }
     const auto started = std::chrono::steady_clock::now();
-    Snapshot snap = sample_once("/proc", "/sys", have ? &prev : nullptr);
+    SampleOptions opt;
+    const int detail = detail_.load();
+    opt.processes = detail >= 2 ? ProcessDetail::Full : detail == 1 ? ProcessDetail::Resident
+                                                                     : ProcessDetail::Counts;
+    opt.cache = opt.processes == ProcessDetail::Full ? &proc_cache_ : nullptr;
+    opt.slow = !have_slow_ || started - last_slow_ >= std::chrono::seconds(5);
+    Snapshot snap = sample_once("/proc", "/sys", have ? &prev : nullptr, opt);
+    if (opt.slow) {
+      last_slow_ = started;
+      have_slow_ = true;
+    }
     for (const Iface& iface : snap.ifaces) {
       if (!baseline_.count(iface.name)) baseline_[iface.name] = {iface.rx_bytes, iface.tx_bytes};
     }
@@ -86,8 +106,11 @@ void Sampler::run() {
     const auto spent = std::chrono::steady_clock::now() - started;
     auto rest = std::chrono::milliseconds(interval) - spent;
     if (rest < std::chrono::milliseconds(1)) rest = std::chrono::milliseconds(1);
+    const int seen_kick = kick_.load();
     std::unique_lock<std::mutex> lock(wait_mu_);
-    cv_.wait_for(lock, rest, [this] { return stop_.load(); });
+    cv_.wait_for(lock, rest, [this, seen_kick] {
+      return stop_.load() || kick_.load() != seen_kick;
+    });
   }
 }
 

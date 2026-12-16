@@ -1,3 +1,12 @@
+lunduke-system-monitor (0.3.2-1) unstable; urgency=medium
+
+  * Sample only what the visible page needs. Overview no longer reads every
+    process command line, and slow files are refreshed every few seconds.
+  * Text layouts are reused, hidden pages drop their cached surfaces, and a
+    minimized window does not repaint until it is shown again.
+
+ -- LCOS <lcos@lunduke.com>  Wed, 16 Dec 2026 10:20:00 +0000
+
 lunduke-system-monitor (0.3.1-1) unstable; urgency=medium
 
   * History lines span the graph again, oldest at the left and newest at

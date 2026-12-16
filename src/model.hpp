@@ -106,6 +106,7 @@ struct PidStat {
   int threads = 1;
   uint64_t utime = 0;
   uint64_t stime = 0;
+  uint64_t start = 0;
 };
 
 struct PidStatm {
@@ -155,6 +156,9 @@ struct Snapshot {
   double disk_write_bps = 0;
 
   std::vector<Proc> procs;
+  // True when procs include command lines, owners, and resident sizes.
+  // A counts-only sample still fills process_count and thread_count.
+  bool processes_detailed = true;
   int process_count = 0;
   int thread_count = 0;
   double uptime = 0;
