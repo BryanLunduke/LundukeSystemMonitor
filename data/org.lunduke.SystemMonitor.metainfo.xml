@@ -14,6 +14,11 @@
     <binary>lunduke-system-monitor</binary>
   </provides>
   <releases>
+    <release version="0.3.13" date="2026-12-16">
+      <description>
+        <p>Disk read and write rates in Copy and Save Snapshot follow the time since the last disk sample. A partition is not added on top of its whole disk.</p>
+      </description>
+    </release>
     <release version="0.3.12" date="2026-12-16">
       <description>
         <p>--page=NAME and --geometry=WxH work. Standard GTK options such as --display and --sync are passed through again. An unknown option still exits.</p>

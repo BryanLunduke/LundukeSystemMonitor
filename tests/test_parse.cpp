@@ -15,12 +15,14 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -266,6 +268,12 @@ int main() {
   CHECK(lsm::format_rate(4.0 * 1024) == "4.0 KB/s");
   CHECK(lsm::format_rate(0.4 * 1024) == "0.4 KB/s");
   CHECK(lsm::format_rate(0) == "0 KB/s");
+  CHECK(lsm::format_rate(0.4) == "0 KB/s");
+  CHECK(lsm::format_rate(50) == "50 B/s");
+  CHECK(lsm::format_rate(100) == "0.1 KB/s");
+  CHECK(lsm::format_rate(10 * 1024) == "10 KB/s");
+  CHECK(lsm::format_rate(1024.0 * 1024.0) == "1.0 MB/s");
+  CHECK(lsm::format_rate(1024.0 * 1024.0 * 1024.0) == "1.0 GB/s");
   CHECK(lsm::format_count(1108) == "1,108");
   CHECK(lsm::format_count(241) == "241");
   CHECK(std::fabs(lsm::unit_scale(0.7, 0, 1) - 0.7) < 1e-9);
@@ -659,6 +667,51 @@ int main() {
     refresh.slow = true;
     lsm::Snapshot warmed = lsm::sample_once(proc, sys, &execed, refresh);
     CHECK(std::fabs(warmed.temp_c - 61.0) < 0.1);
+  }
+
+  {
+    // Disk counters move between slow reads. The rate has to use that whole
+    // span. Dividing by the short gap since the copied-forward sample reports
+    // several times the real speed. A partition with the same sectors must
+    // not be added on top of the whole disk, and a loop device must not count.
+    namespace fs = std::filesystem;
+    const fs::path tree = fs::temp_directory_path() / "lsm-disk-rate";
+    fs::remove_all(tree);
+    fs::copy(std::string(FIXTURE_DIR), tree, fs::copy_options::recursive);
+    const fs::path proc = tree / "proc";
+    const fs::path sys = tree / "sys";
+    fs::create_directories(sys / "block" / "sda");
+    auto write_disk = [&](unsigned long long sectors) {
+      std::ofstream out(proc / "diskstats");
+      out << "   8       0 sda 1 0 " << sectors << " 0 2 0 " << sectors << " 0 0 0 0 0 0 0\n";
+      out << "   8       1 sda1 1 0 " << sectors << " 0 2 0 " << sectors << " 0 0 0 0 0 0 0\n";
+      out << "   7       0 loop0 1 0 " << sectors << " 0 0 0 0 0 0 0 0 0 0 0\n";
+    };
+    write_disk(1000);
+    lsm::SampleOptions slow;
+    slow.processes = lsm::ProcessDetail::None;
+    slow.slow = true;
+    const lsm::Snapshot first = lsm::sample_once(proc.string(), sys.string(), nullptr, slow);
+    write_disk(1000 + 10000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    lsm::SampleOptions fast;
+    fast.processes = lsm::ProcessDetail::None;
+    fast.slow = false;
+    const lsm::Snapshot held = lsm::sample_once(proc.string(), sys.string(), &first, fast);
+    CHECK(held.disk_read_bps == 0);
+    CHECK(std::fabs(held.disks_when - first.disks_when) < 1e-6);
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    const lsm::Snapshot rated = lsm::sample_once(proc.string(), sys.string(), &held, slow);
+    const double elapsed = rated.when - first.disks_when;
+    const double gap = rated.when - held.when;
+    const double bytes = 10000.0 * 512.0;
+    const double expect = bytes / elapsed;
+    const double inflated = bytes / gap;
+    CHECK(elapsed > gap * 1.8);
+    CHECK(std::fabs(rated.disk_read_bps - expect) / expect < 0.08);
+    CHECK(std::fabs(rated.disk_write_bps - expect) / expect < 0.08);
+    CHECK(rated.disk_read_bps < inflated * 0.7);
+    fs::remove_all(tree);
   }
 
   auto run_args = [](const std::vector<const char*>& words) {
