@@ -228,6 +228,18 @@ int main() {
   CHECK(snap.primary_iface == "eth0");
   CHECK(snap.mem_total == 32768000ull * 1024ull);
   CHECK(snap.process_count == 2);
+  lsm::SampleOptions counts;
+  counts.processes = lsm::ProcessDetail::Counts;
+  counts.slow = false;
+  lsm::Snapshot light = lsm::sample_once(std::string(FIXTURE_DIR) + "/proc", std::string(FIXTURE_DIR) + "/sys",
+                                         &snap, counts);
+  CHECK(light.process_count == 2);
+  CHECK(!light.processes_detailed);
+  CHECK(light.procs.size() == 2);
+  CHECK(light.procs[0].cmdline.empty());
+  CHECK(light.procs[1].cmdline.empty());
+  CHECK(std::fabs(light.mhz - snap.mhz) < 0.1);
+  CHECK(std::fabs(light.temp_c - snap.temp_c) < 0.1);
   bool saw_bash = false;
   const long page = sysconf(_SC_PAGESIZE);
   for (const lsm::Proc& proc : snap.procs) {

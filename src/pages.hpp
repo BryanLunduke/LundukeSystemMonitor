@@ -21,6 +21,8 @@ class PlotPage : public Gtk::DrawingArea {
     expanded_ = expanded;
     alert_ = alert;
   }
+  // Hidden pages do not keep a full-window image surface.
+  void drop_chrome() { chrome_.clear(); }
  protected:
   const Snapshot* snap_ = nullptr;
   const History* hist_ = nullptr;

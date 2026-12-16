@@ -3,11 +3,12 @@
 
 #pragma once
 
-#include "model.hpp"
+#include "sample.hpp"
 
 #include <glibmm/dispatcher.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -27,6 +28,9 @@ class Sampler {
   void stop();
   void set_interval_ms(int ms);
   void set_paused(bool paused);
+  // 0 counts, 1 resident sizes, 2 full process records. A change wakes the
+  // sampler so the newly visible page does not wait out the interval.
+  void set_detail(int detail);
   Snapshot latest() const;
   Glib::Dispatcher& dispatcher() { return dispatcher_; }
 
@@ -38,11 +42,16 @@ class Sampler {
   std::condition_variable cv_;
   Snapshot latest_;
   std::atomic<int> interval_ms_{1000};
+  std::atomic<int> detail_{0};
+  std::atomic<int> kick_{0};
   std::atomic<bool> stop_{false};
   std::atomic<bool> paused_{false};
   std::thread thread_;
   Glib::Dispatcher dispatcher_;
   std::unordered_map<std::string, std::pair<uint64_t, uint64_t>> baseline_;
+  ProcCache proc_cache_;
+  std::chrono::steady_clock::time_point last_slow_{};
+  bool have_slow_ = false;
 };
 
 }  // namespace lsm

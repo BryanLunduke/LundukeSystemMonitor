@@ -77,6 +77,7 @@ struct FrameCache {
   // key distinguishes layouts that share a size, such as compact versus wide.
   Cairo::RefPtr<Cairo::Context> begin(int width, int height, int variant);
   void paint(const Cairo::RefPtr<Cairo::Context>& cr) const;
+  void clear();
 };
 
 void log_frame(const char* page, gint64 started_us);

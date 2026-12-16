@@ -79,6 +79,9 @@ class MainWindow : public Gtk::Window {
   void notify(const std::string& text);
   void kick_ease();
   void sync_pulse();
+  void apply_detail();
+  void drop_page_chrome(Page page);
+  bool surface_visible() const;
 
   bool on_delete_event(GdkEventAny* event) override;
   bool on_configure_event(GdkEventConfigure* event) override;
@@ -96,6 +99,7 @@ class MainWindow : public Gtk::Window {
   bool paused_ = false;
   bool block_menu_ = false;
   bool self_test_ = false;
+  bool hidden_dirty_ = false;
   double pulse_ = 0;
   double pulse_phase_ = 0;
   std::string notice_;

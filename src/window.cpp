@@ -21,6 +21,8 @@
 #include <gtkmm/messagedialog.h>
 #include <gtkmm/separatormenuitem.h>
 
+#include <gdk/gdk.h>
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -30,6 +32,36 @@ namespace lsm {
 namespace {
 
 constexpr Page kPages[] = {Page::Overview, Page::Cpu, Page::Memory, Page::Network, Page::Processes};
+
+int detail_for(Page page, bool wide) {
+  if (page == Page::Processes) return 2;
+  if (page == Page::Memory && wide) return 1;
+  return 0;
+}
+
+// _NET_WM_DESKTOP is a 32-bit property. GDK returns format-32 items as longs.
+bool desktop_is_current(GdkWindow* window) {
+  if (!window) return true;
+  auto card = [](GdkWindow* win, const char* name, gulong& out) {
+    GdkAtom type = GDK_NONE;
+    gint format = 0;
+    gint n = 0;
+    guchar* data = nullptr;
+    GdkAtom atom = gdk_atom_intern_static_string(name);
+    if (!gdk_property_get(win, atom, GDK_NONE, 0, 16, FALSE, &type, &format, &n, &data)) return false;
+    const bool ok = data && n >= 1 && format == 32;
+    if (ok) out = reinterpret_cast<gulong*>(data)[0];
+    if (data) g_free(data);
+    return ok;
+  };
+  gulong mine = 0;
+  if (!card(window, "_NET_WM_DESKTOP", mine)) return true;
+  if (mine == 0xFFFFFFFFul) return true;
+  GdkWindow* root = gdk_screen_get_root_window(gdk_window_get_screen(window));
+  gulong current = 0;
+  if (!card(root, "_NET_CURRENT_DESKTOP", current)) return true;
+  return mine == current;
+}
 
 }  // namespace
 
@@ -195,6 +227,13 @@ MainWindow::MainWindow(Settings settings) : settings_(std::move(settings)), proc
 
   set_page(settings_.page, false);
   apply_interval(settings_.interval_ms, false);
+  signal_window_state_event().connect([this](GdkEventWindowState*) {
+    if (hidden_dirty_ && surface_visible()) {
+      hidden_dirty_ = false;
+      refresh();
+    }
+    return false;
+  });
   sampler_.dispatcher().connect([this] { on_sample(); });
   sampler_.start();
 }
@@ -354,6 +393,7 @@ void MainWindow::build_menu() {
 }
 
 void MainWindow::set_page(Page page, bool from_menu) {
+  if (page != page_) drop_page_chrome(page_);
   page_ = page;
   settings_.page = page;
   // The child has to be shown before the stack will display it. show_all()
@@ -416,15 +456,40 @@ void MainWindow::push_history() {
              used_frac, plus_frac, std::max(0.0, snap_.rx_bps), std::max(0.0, snap_.tx_bps));
 }
 
+void MainWindow::apply_detail() { sampler_.set_detail(detail_for(page_, expanded())); }
+
+void MainWindow::drop_page_chrome(Page page) {
+  switch (page) {
+    case Page::Overview: overview_.drop_chrome(); break;
+    case Page::Cpu: cpu_.drop_chrome(); break;
+    case Page::Memory: memory_.drop_chrome(); break;
+    case Page::Network: network_.drop_chrome(); break;
+    case Page::Processes: break;
+  }
+}
+
+bool MainWindow::surface_visible() const {
+  if (!get_mapped()) return false;
+  auto window = get_window();
+  if (!window || !window->is_viewable()) return false;
+  const auto state = window->get_state();
+  if ((state & Gdk::WINDOW_STATE_ICONIFIED) || (state & Gdk::WINDOW_STATE_WITHDRAWN)) return false;
+  return desktop_is_current(const_cast<GdkWindow*>(window->gobj()));
+}
+
 void MainWindow::refresh() {
   const bool wide = expanded();
   expanded_ = wide;
+  apply_detail();
   overview_.set_data(&snap_, &hist_, wide, pulse_);
   cpu_.set_data(&snap_, &hist_, wide, pulse_);
   memory_.set_data(&snap_, &hist_, wide, pulse_);
   network_.set_data(&snap_, &hist_, wide, pulse_);
-  if (page_ == Page::Processes) processes_.set_snapshot(&snap_, wide);
-  else processes_.set_expanded(wide);
+  if (page_ == Page::Processes) {
+    if (snap_.processes_detailed) processes_.set_snapshot(&snap_, wide);
+  } else {
+    processes_.set_expanded(wide);
+  }
   switch (page_) {
     case Page::Overview: overview_.queue_draw(); break;
     case Page::Cpu: cpu_.queue_draw(); break;
@@ -478,11 +543,17 @@ void MainWindow::on_sample() {
   if (closing_ || paused_) return;
   snap_ = sampler_.latest();
   push_history();
-  processes_.note_processes(&snap_);
+  // A minimized window, or one on another workspace, keeps its history but
+  // does not rebuild or repaint until it is visible again.
+  if (!surface_visible()) {
+    hidden_dirty_ = true;
+    return;
+  }
+  hidden_dirty_ = false;
+  if (page_ == Page::Processes && snap_.processes_detailed) processes_.note_processes(&snap_);
   sync_pulse();
-  // Lamp easing runs only when a core actually moved. The old full-height
-  // sweep forced several full redraws every second and read as a stray line.
-  if (cpu_.ease_cores()) kick_ease();
+  // Lamp easing runs only on the CPU page, and only when a core actually moved.
+  if (page_ == Page::Cpu && cpu_.ease_cores()) kick_ease();
   refresh();
 }
 
@@ -617,6 +688,8 @@ void MainWindow::on_map() {
     child->show();
     stack_.set_visible_child(*child);
   }
+  hidden_dirty_ = false;
+  refresh();
 }
 
 void MainWindow::on_size_allocate(Gtk::Allocation& allocation) {

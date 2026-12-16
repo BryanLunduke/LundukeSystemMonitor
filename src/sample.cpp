@@ -27,10 +27,13 @@ double mono_seconds() {
   return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) / 1e9;
 }
 
-std::string read_file(const std::string& path, std::size_t cap) {
+// One buffer per sampler thread. Callers that need to keep the text copy it
+// before the next read. Parsers only borrow it for the duration of the call.
+const std::string& read_file(const std::string& path, std::size_t cap) {
+  static thread_local std::string out;
+  out.clear();
   const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return {};
-  std::string out;
+  if (fd < 0) return out;
   char buf[4096];
   while (out.size() < cap) {
     const ssize_t n = read(fd, buf, sizeof buf);
@@ -114,7 +117,7 @@ unsigned owner_of(const std::string& path) {
 }
 
 int read_int_file(const std::string& path, int fallback) {
-  const std::string text = read_file(path, 64);
+  const std::string& text = read_file(path, 64);
   if (text.empty()) return fallback;
   try {
     size_t idx = 0;
@@ -183,7 +186,8 @@ double read_temp(const std::string& sys_root) {
 
 }  // namespace
 
-Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, const Snapshot* prev) {
+Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, const Snapshot* prev,
+                     SampleOptions opt) {
   Snapshot snap;
   snap.when = mono_seconds();
   const long hz = sysconf(_SC_CLK_TCK);
@@ -220,13 +224,20 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
     }
   }
 
-  CpuInfo info;
-  if (parse_cpuinfo(read_file(join_path(proc_root, "cpuinfo"), 1 << 20), info)) {
-    snap.cores = info.cores;
-    snap.mhz = info.mhz;
-    if (snap.threads == 0) snap.threads = info.threads;
+  const bool slow = opt.slow || !prev;
+  if (slow) {
+    CpuInfo info;
+    if (parse_cpuinfo(read_file(join_path(proc_root, "cpuinfo"), 1 << 20), info)) {
+      snap.cores = info.cores;
+      snap.mhz = info.mhz;
+      if (snap.threads == 0) snap.threads = info.threads;
+    } else {
+      snap.cores = snap.threads;
+    }
   } else {
-    snap.cores = snap.threads;
+    snap.cores = prev->cores;
+    snap.mhz = prev->mhz;
+    if (snap.threads == 0) snap.threads = prev->threads;
   }
   if (snap.cores <= 0) snap.cores = snap.threads;
 
@@ -250,18 +261,25 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
 
   parse_netdev(read_file(join_path(proc_root, "net/dev"), 1 << 16), snap.ifaces);
   std::vector<std::pair<std::string, int>> wifi;
-  parse_wireless(read_file(join_path(proc_root, "net/wireless"), 1 << 16), wifi);
+  if (slow) parse_wireless(read_file(join_path(proc_root, "net/wireless"), 1 << 16), wifi);
   for (Iface& iface : snap.ifaces) {
-    const std::string base = join_path(join_path(sys_root, "class/net"), iface.name);
-    const std::string state = trim_line(read_file(join_path(base, "operstate"), 64));
-    iface.up = state == "up" || state == "unknown";
-    const int speed = read_int_file(join_path(base, "speed"), -1);
-    iface.speed_mbps = speed > 0 ? speed : -1;
-    for (const auto& item : wifi) {
-      if (item.first == iface.name) {
-        iface.has_signal = true;
-        iface.signal_dbm = item.second;
+    if (slow) {
+      const std::string base = join_path(join_path(sys_root, "class/net"), iface.name);
+      const std::string state = trim_line(read_file(join_path(base, "operstate"), 64));
+      iface.up = state == "up" || state == "unknown";
+      const int speed = read_int_file(join_path(base, "speed"), -1);
+      iface.speed_mbps = speed > 0 ? speed : -1;
+      for (const auto& item : wifi) {
+        if (item.first == iface.name) {
+          iface.has_signal = true;
+          iface.signal_dbm = item.second;
+        }
       }
+    } else if (const Iface* old = find_iface(prev->ifaces, iface.name)) {
+      iface.up = old->up;
+      iface.speed_mbps = old->speed_mbps;
+      iface.has_signal = old->has_signal;
+      iface.signal_dbm = old->signal_dbm;
     }
     if (prev && sample_gap_ok(dt)) {
       if (const Iface* old = find_iface(prev->ifaces, iface.name)) {
@@ -275,7 +293,8 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
     }
   }
   std::string route;
-  parse_route(read_file(join_path(proc_root, "net/route"), 1 << 16), route);
+  if (slow) parse_route(read_file(join_path(proc_root, "net/route"), 1 << 16), route);
+  else route = prev->primary_iface;
   const Iface* primary = nullptr;
   if (!route.empty() && route != "lo") primary = find_iface(snap.ifaces, route);
   if (!primary) {
@@ -295,25 +314,47 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
     snap.tx_bps = primary->tx_bps;
   }
 
-  parse_diskstats(read_file(join_path(proc_root, "diskstats"), 1 << 16), snap.disks);
-  if (prev && sample_gap_ok(dt)) {
-    uint64_t read_sectors = 0;
-    uint64_t write_sectors = 0;
-    for (const Disk& disk : snap.disks) {
-      if (disk.name.find("loop") == 0) continue;
-      const Disk* old = find_disk(prev->disks, disk.name);
-      if (!old) continue;
-      if (disk.sectors_read >= old->sectors_read) read_sectors += disk.sectors_read - old->sectors_read;
-      if (disk.sectors_written >= old->sectors_written) {
-        write_sectors += disk.sectors_written - old->sectors_written;
+  if (slow) {
+    parse_diskstats(read_file(join_path(proc_root, "diskstats"), 1 << 16), snap.disks);
+    if (prev && sample_gap_ok(dt)) {
+      uint64_t read_sectors = 0;
+      uint64_t write_sectors = 0;
+      for (const Disk& disk : snap.disks) {
+        if (disk.name.find("loop") == 0) continue;
+        const Disk* old = find_disk(prev->disks, disk.name);
+        if (!old) continue;
+        if (disk.sectors_read >= old->sectors_read) read_sectors += disk.sectors_read - old->sectors_read;
+        if (disk.sectors_written >= old->sectors_written) {
+          write_sectors += disk.sectors_written - old->sectors_written;
+        }
       }
+      snap.disk_read_bps = static_cast<double>(read_sectors) * 512.0 / dt;
+      snap.disk_write_bps = static_cast<double>(write_sectors) * 512.0 / dt;
     }
-    snap.disk_read_bps = static_cast<double>(read_sectors) * 512.0 / dt;
-    snap.disk_write_bps = static_cast<double>(write_sectors) * 512.0 / dt;
+    snap.temp_c = read_temp(sys_root);
+  } else {
+    snap.disks = prev->disks;
+    snap.disk_read_bps = prev->disk_read_bps;
+    snap.disk_write_bps = prev->disk_write_bps;
+    snap.temp_c = prev->temp_c;
   }
 
-  snap.temp_c = read_temp(sys_root);
-
+  snap.processes_detailed = opt.processes == ProcessDetail::Full;
+  std::unordered_map<int, std::size_t> prev_index;
+  if (prev && prev->procs.size() > 8) {
+    prev_index.reserve(prev->procs.size());
+    for (std::size_t i = 0; i < prev->procs.size(); ++i) prev_index[prev->procs[i].pid] = i;
+  }
+  auto previous = [&](int pid) -> const Proc* {
+    if (!prev) return nullptr;
+    if (!prev_index.empty()) {
+      auto it = prev_index.find(pid);
+      if (it == prev_index.end()) return nullptr;
+      return &prev->procs[it->second];
+    }
+    return find_proc(prev->procs, pid);
+  };
+  std::vector<int> seen;
   DIR* dir = opendir(proc_root.c_str());
   if (dir) {
     while (dirent* de = readdir(dir)) {
@@ -321,38 +362,79 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
       const std::string pid_dir = join_path(proc_root, de->d_name);
       PidStat st;
       if (!parse_pid_stat(read_file(join_path(pid_dir, "stat"), 4096), st)) continue;
-      PidStatm stm;
-      std::string cmdline = read_file(join_path(pid_dir, "cmdline"), 512);
-      for (char& c : cmdline) {
-        if (c == '\0') c = ' ';
-      }
       Proc proc;
       proc.pid = st.pid;
       proc.ppid = st.ppid;
       proc.comm = st.comm;
-      proc.name = display_name(st.comm, cmdline);
-      proc.cmdline = cmdline;
-      while (!proc.cmdline.empty() && proc.cmdline.back() == ' ') proc.cmdline.pop_back();
-      if (proc.cmdline.size() > 180) proc.cmdline.resize(180);
+      proc.name = st.comm.empty() ? "?" : st.comm;
       proc.state = st.state;
       proc.nice = st.nice;
       proc.threads = st.threads;
       proc.utime = st.utime;
       proc.stime = st.stime;
-      proc.uid = owner_of(pid_dir);
-      proc.user = passwd().name(proc.uid);
-      if (parse_pid_statm(read_file(join_path(pid_dir, "statm"), 256), stm) && page > 0) {
-        proc.rss_bytes = stm.resident_pages * static_cast<uint64_t>(page);
+      if (opt.processes == ProcessDetail::Full) {
+        bool reused = false;
+        if (opt.cache && st.start > 0) {
+          auto it = opt.cache->by_pid.find(st.pid);
+          if (it != opt.cache->by_pid.end() && it->second.start == st.start) {
+            proc.cmdline = it->second.cmdline;
+            proc.name = it->second.name;
+            proc.uid = it->second.uid;
+            proc.user = it->second.user;
+            reused = true;
+          }
+        }
+        if (!reused) {
+          std::string cmdline = read_file(join_path(pid_dir, "cmdline"), 512);
+          for (char& c : cmdline) {
+            if (c == '\0') c = ' ';
+          }
+          while (!cmdline.empty() && cmdline.back() == ' ') cmdline.pop_back();
+          if (cmdline.size() > 180) cmdline.resize(180);
+          proc.cmdline = cmdline;
+          proc.name = display_name(st.comm, cmdline);
+          proc.uid = owner_of(pid_dir);
+          proc.user = passwd().name(proc.uid);
+          if (opt.cache && st.start > 0) {
+            ProcIdentity id;
+            id.start = st.start;
+            id.cmdline = proc.cmdline;
+            id.name = proc.name;
+            id.uid = proc.uid;
+            id.user = proc.user;
+            opt.cache->by_pid[st.pid] = std::move(id);
+          }
+        }
+      }
+      if (opt.processes != ProcessDetail::Counts) {
+        PidStatm stm;
+        if (parse_pid_statm(read_file(join_path(pid_dir, "statm"), 256), stm) && page > 0) {
+          proc.rss_bytes = stm.resident_pages * static_cast<uint64_t>(page);
+        }
       }
       if (prev && sample_gap_ok(dt) && hz > 0) {
-        if (const Proc* old = find_proc(prev->procs, proc.pid)) {
+        if (const Proc* old = previous(proc.pid)) {
           proc.cpu = proc_cpu_percent(old->utime + old->stime, proc.utime + proc.stime, dt, hz);
         }
       }
       snap.thread_count += proc.threads > 0 ? proc.threads : 1;
+      seen.push_back(proc.pid);
       snap.procs.push_back(std::move(proc));
     }
     closedir(dir);
+  }
+  if (opt.cache) {
+    for (auto it = opt.cache->by_pid.begin(); it != opt.cache->by_pid.end();) {
+      bool live = false;
+      for (int pid : seen) {
+        if (pid == it->first) {
+          live = true;
+          break;
+        }
+      }
+      if (!live) it = opt.cache->by_pid.erase(it);
+      else ++it;
+    }
   }
   snap.process_count = static_cast<int>(snap.procs.size());
   return snap;
