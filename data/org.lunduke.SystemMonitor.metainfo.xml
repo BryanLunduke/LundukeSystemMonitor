@@ -14,6 +14,11 @@
     <binary>lunduke-system-monitor</binary>
   </provides>
   <releases>
+    <release version="0.3.6" date="2026-12-16">
+      <description>
+        <p>A bad update interval on the command line is rejected cleanly. Pausing updates no longer freezes the window when changing pages.</p>
+      </description>
+    </release>
     <release version="0.3.5" date="2026-12-16">
       <description>
         <p>Copy and Save Snapshot omit the process count on a compact page, where that sample did not count processes. A zero there was not a real count.</p>

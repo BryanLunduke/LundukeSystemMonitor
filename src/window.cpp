@@ -334,7 +334,7 @@ void MainWindow::build_menu() {
   auto* interval = Gtk::manage(new Gtk::MenuItem("Update _Interval", true));
   auto* interval_menu = Gtk::manage(new Gtk::Menu());
   interval->set_submenu(*interval_menu);
-  const char* interval_labels[] = {"0.5 seconds", "_1 second", "_2 seconds", "_5 seconds"};
+  const char* interval_labels[] = {"_0.5 seconds", "_1 second", "_2 seconds", "_5 seconds"};
   for (int i = 0; i < 4; ++i) {
     interval_items_[i] = Gtk::manage(new Gtk::RadioMenuItem(interval_group_, interval_labels[i], true));
     interval_menu->append(*interval_items_[i]);
