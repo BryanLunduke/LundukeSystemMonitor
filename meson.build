@@ -3,7 +3,7 @@
 project(
   'lunduke-system-monitor',
   'cpp',
-  version: '0.3.6',
+  version: '0.3.7',
   license: 'GPL-3.0-or-later',
   meson_version: '>=0.56.0',
   default_options: [

@@ -1,3 +1,11 @@
+lunduke-system-monitor (0.3.7-1) unstable; urgency=medium
+
+  * A long process list repaints the rows on screen. It was repainting
+    every row on each sample, which made a thousand processes much
+    slower to draw.
+
+ -- LCOS <lcos@lunduke.com>  Wed, 16 Dec 2026 12:00:00 +0000
+
 lunduke-system-monitor (0.3.6-1) unstable; urgency=medium
 
   * A bad --interval-ms value prints an error instead of aborting.
