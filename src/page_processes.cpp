@@ -73,6 +73,16 @@ Columns make_columns(double width, bool expanded) {
   return c;
 }
 
+// Dead keys sit in three blocks in the X keysym list, with other keysyms
+// between them. A range check keeps the compose sequence out of the filter
+// text until the entry's input method turns it into a character.
+bool dead_key(guint keyval) {
+  return keyval == GDK_KEY_Multi_key ||
+         (keyval >= GDK_KEY_dead_grave && keyval <= GDK_KEY_dead_currency) ||
+         (keyval >= GDK_KEY_dead_a && keyval <= GDK_KEY_dead_greek) ||
+         (keyval >= GDK_KEY_dead_lowline && keyval <= GDK_KEY_dead_longsolidusoverlay);
+}
+
 }  // namespace
 
 struct ProcessPage::Impl {
@@ -112,6 +122,7 @@ struct ProcessPage::Impl {
   void update_footer();
   void move_sel(int index);
   int selected_index() const;
+  bool selected_visible() const;
   const Proc* selected_proc() const;
   void ensure_visible(int index);
   SortKey column_at(double x) const;
@@ -274,6 +285,10 @@ int ProcessPage::Impl::selected_index() const {
   return -1;
 }
 
+bool ProcessPage::Impl::selected_visible() const {
+  return selected_index() >= 0;
+}
+
 void ProcessPage::Impl::note_processes(const Snapshot* snap) {
   if (!snap) return;
   std::unordered_set<int> now;
@@ -368,7 +383,9 @@ void ProcessPage::Impl::rebuild() {
   struct_desc_ = desc_;
   rows_.clear();
   if (snap_) rows_ = flatten_processes(snap_->procs, filter_text_, sort_, desc_, tree_);
-  if (selected_pid_ > 0 && !selected_proc()) selected_pid_ = 0;
+  // The highlight has to be a row the list is actually showing. A process
+  // that the filter hid, or that exited, must not stay armed for End Task.
+  if (!selected_visible()) selected_pid_ = 0;
   if (selected_pid_ == 0 && snap_ && !rows_.empty()) {
     selected_pid_ = snap_->procs[static_cast<std::size_t>(rows_[0].index)].pid;
   }
@@ -532,34 +549,8 @@ bool ProcessPage::Impl::List::on_button_press_event(GdkEventButton* event) {
 }
 
 bool ProcessPage::Impl::List::on_key_press_event(GdkEventKey* event) {
-  if (host_->rows_.empty()) return false;
-  int index = host_->selected_index();
-  int jump = 8;
-  if (host_->adj_) jump = std::max(1, static_cast<int>(host_->adj_->get_page_size() / kRowH) - 1);
-  if (event->keyval == GDK_KEY_Up) {
-    host_->move_sel(index < 0 ? 0 : index - 1);
-    return true;
-  }
-  if (event->keyval == GDK_KEY_Down) {
-    host_->move_sel(index < 0 ? 0 : index + 1);
-    return true;
-  }
-  if (event->keyval == GDK_KEY_Home) {
-    host_->move_sel(0);
-    return true;
-  }
-  if (event->keyval == GDK_KEY_End) {
-    host_->move_sel(static_cast<int>(host_->rows_.size()) - 1);
-    return true;
-  }
-  if (event->keyval == GDK_KEY_Page_Down) {
-    host_->move_sel(index < 0 ? 0 : index + jump);
-    return true;
-  }
-  if (event->keyval == GDK_KEY_Page_Up) {
-    host_->move_sel(index < 0 ? 0 : index - jump);
-    return true;
-  }
+  // Escape, Enter, and typing still apply when the filter matches nothing.
+  // Returning early there left the old text stuck and Backspace ignored.
   if (event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter) {
     host_->end_signal_.emit();
     return true;
@@ -568,11 +559,57 @@ bool ProcessPage::Impl::List::on_key_press_event(GdkEventKey* event) {
     if (!host_->filter_.get_text().empty()) host_->filter_.set_text("");
     return true;
   }
-  // A printable key starts the filter, the same as typing into the box.
+  if (!host_->rows_.empty()) {
+    int index = host_->selected_index();
+    int jump = 8;
+    if (host_->adj_) jump = std::max(1, static_cast<int>(host_->adj_->get_page_size() / kRowH) - 1);
+    if (event->keyval == GDK_KEY_Up) {
+      host_->move_sel(index < 0 ? 0 : index - 1);
+      return true;
+    }
+    if (event->keyval == GDK_KEY_Down) {
+      host_->move_sel(index < 0 ? 0 : index + 1);
+      return true;
+    }
+    if (event->keyval == GDK_KEY_Home) {
+      host_->move_sel(0);
+      return true;
+    }
+    if (event->keyval == GDK_KEY_End) {
+      host_->move_sel(static_cast<int>(host_->rows_.size()) - 1);
+      return true;
+    }
+    if (event->keyval == GDK_KEY_Page_Down) {
+      host_->move_sel(index < 0 ? 0 : index + jump);
+      return true;
+    }
+    if (event->keyval == GDK_KEY_Page_Up) {
+      host_->move_sel(index < 0 ? 0 : index - jump);
+      return true;
+    }
+  }
   const guint mods = event->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_SUPER_MASK);
-  if (mods == 0 && event->string != nullptr && event->string[0] != '\0' &&
-      event->keyval != GDK_KEY_BackSpace && event->keyval != GDK_KEY_Tab &&
-      event->keyval != GDK_KEY_ISO_Left_Tab) {
+  if (mods != 0) return false;
+  if (event->keyval == GDK_KEY_Tab || event->keyval == GDK_KEY_ISO_Left_Tab) return false;
+  // Backspace edits the filter even when the list, not the box, has focus.
+  if (event->keyval == GDK_KEY_BackSpace) {
+    Glib::ustring text = host_->filter_.get_text();
+    if (!text.empty()) {
+      text.erase(text.length() - 1, 1);
+      host_->filter_.set_text(text);
+    }
+    return true;
+  }
+  // A dead key has an empty string. Hand it to the filter box so the input
+  // method can compose the next letter instead of dropping the accent.
+  if (dead_key(event->keyval)) {
+    host_->filter_.grab_focus();
+    host_->filter_.set_position(-1);
+    host_->filter_.event(reinterpret_cast<GdkEvent*>(event));
+    return true;
+  }
+  // A printable key starts the filter, the same as typing into the box.
+  if (event->string != nullptr && event->string[0] != '\0') {
     host_->filter_.grab_focus();
     host_->filter_.set_text(host_->filter_.get_text() + event->string);
     host_->filter_.set_position(-1);
