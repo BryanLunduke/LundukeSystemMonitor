@@ -36,7 +36,27 @@ constexpr Page kPages[] = {Page::Overview, Page::Cpu, Page::Memory, Page::Networ
 int detail_for(Page page, bool wide) {
   if (page == Page::Processes) return 2;
   if (page == Page::Memory && wide) return 1;
-  return 0;
+  // The wide status line shows a process and thread count. A compact page
+  // does not, so it does not walk /proc.
+  if (wide) return 0;
+  return -1;
+}
+
+gint64 g_timing_origin = 0;
+bool g_logged_sample = false;
+bool g_logged_delta = false;
+
+void note_shown_sample(const Snapshot& snap) {
+  if (!g_timing_origin || snap.mem_total == 0) return;
+  const double ms = (g_get_monotonic_time() - g_timing_origin) / 1000.0;
+  if (!g_logged_sample) {
+    g_logged_sample = true;
+    std::cerr << "first_sample_ms=" << ms << "\n";
+  }
+  if (!g_logged_delta && snap.has_delta) {
+    g_logged_delta = true;
+    std::cerr << "first_delta_ms=" << ms << "\n";
+  }
 }
 
 // _NET_WM_DESKTOP is a 32-bit property. GDK returns format-32 items as longs.
@@ -235,12 +255,17 @@ MainWindow::MainWindow(Settings settings) : settings_(std::move(settings)), proc
     return false;
   });
   sampler_.dispatcher().connect(sigc::mem_fun(*this, &MainWindow::on_sample));
+  // Overlap the first read with the rest of startup so numbers are ready
+  // when the window appears, instead of starting the walk after map.
+  sampler_.start();
 }
 
 MainWindow::~MainWindow() {
   closing_ = true;
   sampler_.stop();
 }
+
+void set_timing_origin(gint64 origin) { g_timing_origin = origin; }
 
 void MainWindow::set_self_test(bool enabled) {
   self_test_ = enabled;
@@ -524,6 +549,7 @@ void MainWindow::refresh() {
   if (paused_ && notice.empty()) notice = "paused";
   status_.set_state(&snap_, wide, notice);
   status_.queue_draw();
+  note_shown_sample(snap_);
 }
 
 void MainWindow::kick_ease() {
@@ -698,9 +724,6 @@ void MainWindow::on_map() {
     child->show();
     stack_.set_visible_child(*child);
   }
-  // The sampler starts after map so its first /proc walk is not inside the
-  // startup measurement, and does not compete with the window appearing.
-  sampler_.start();
   if (hidden_dirty_ && surface_visible()) {
     hidden_dirty_ = false;
     refresh();

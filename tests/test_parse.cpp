@@ -241,6 +241,14 @@ int main() {
   CHECK(std::fabs(light.mhz - snap.mhz) < 0.1);
   CHECK(std::fabs(light.temp_c - snap.temp_c) < 0.1);
   CHECK(light.process_detail == 0);
+  lsm::SampleOptions none;
+  none.processes = lsm::ProcessDetail::None;
+  lsm::Snapshot quiet = lsm::sample_once(std::string(FIXTURE_DIR) + "/proc",
+                                         std::string(FIXTURE_DIR) + "/sys", &snap, none);
+  CHECK(quiet.process_count == 0);
+  CHECK(quiet.procs.empty());
+  CHECK(quiet.process_detail == -1);
+  CHECK(quiet.mem_total == snap.mem_total);
   lsm::SampleOptions resident;
   resident.processes = lsm::ProcessDetail::Resident;
   lsm::Snapshot mem_page = lsm::sample_once(std::string(FIXTURE_DIR) + "/proc",

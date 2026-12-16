@@ -219,6 +219,7 @@ int main(int argc, char** argv) {
 
   lsm::MainWindow window(settings);
   if (timing) {
+    lsm::set_timing_origin(started);
     window.signal_map().connect([started] {
       std::cerr << "startup_ms=" << (g_get_monotonic_time() - started) / 1000.0 << "\n";
     });

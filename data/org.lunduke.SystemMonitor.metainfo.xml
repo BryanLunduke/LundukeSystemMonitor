@@ -14,6 +14,11 @@
     <binary>lunduke-system-monitor</binary>
   </provides>
   <releases>
+    <release version="0.3.4" date="2026-12-16">
+      <description>
+        <p>Compact pages skip the process walk. The first reading starts while the window is opening, and startup timing reports both the map and the first sample.</p>
+      </description>
+    </release>
     <release version="0.3.3" date="2026-12-16">
       <description>
         <p>Opening the process or memory page waits for a fresh sample. A process that starts a new program shows its new command line, and a new network interface is picked up immediately.</p>

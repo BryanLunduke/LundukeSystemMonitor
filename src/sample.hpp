@@ -10,9 +10,11 @@
 
 namespace lsm {
 
-// How much of each process to read. Counts still walks /proc so the status
-// bar stays honest, but it skips command lines, owners, and resident sizes.
-enum class ProcessDetail { Counts, Resident, Full };
+// How much of each process to read. None skips the /proc walk entirely, for
+// pages that do not show a process count. Counts reads stat only, for the
+// wide status bar. Resident adds memory for biggest users. Full adds the
+// command line and the owner.
+enum class ProcessDetail { None = -1, Counts = 0, Resident = 1, Full = 2 };
 
 // Identity that does not change until a process execs. The sampler keeps one
 // so a full scan does not re-read every command line every second.

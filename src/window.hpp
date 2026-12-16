@@ -133,4 +133,7 @@ class MainWindow : public Gtk::Window {
   StatusBar status_;
 };
 
+// --startup-timing prints first_sample_ms and first_delta_ms from this origin.
+void set_timing_origin(gint64 origin);
+
 }  // namespace lsm
