@@ -16,10 +16,13 @@ namespace lsm {
 // command line and the owner.
 enum class ProcessDetail { None = -1, Counts = 0, Resident = 1, Full = 2 };
 
-// Identity that does not change until a process execs. The sampler keeps one
-// so a full scan does not re-read every command line every second.
+// Identity of one process. starttime changes when the PID is reused.
+// comm changes on exec. The sampler keeps this so a full scan does not
+// re-read every command line every second.
 struct ProcIdentity {
   uint64_t start = 0;
+  // comm changes on exec. starttime does not, so the cache must watch both.
+  std::string comm;
   std::string cmdline;
   std::string name;
   unsigned uid = 0;

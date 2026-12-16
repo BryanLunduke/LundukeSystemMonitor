@@ -149,6 +149,7 @@ struct ProcessPage::Impl {
   bool dirty_ = true;
   SortKey sort_ = SortKey::Cpu;
   int selected_pid_ = 0;
+  uint64_t selected_start_ = 0;
   std::unordered_set<int> seen_pids_;
   std::unordered_map<int, int> fresh_;
   bool saw_processes_ = false;
@@ -313,6 +314,7 @@ bool ProcessPage::Impl::is_fresh(int pid) const {
 
 void ProcessPage::Impl::update_footer() {
   if (const Proc* proc = selected_proc()) {
+    selected_start_ = proc->start;
     selected_name_.set_text(proc->name);
     selected_stats_.set_text("PID " + std::to_string(proc->pid) + "  ·  " + std::string(1, proc->state) +
                              "  ·  nice " + std::to_string(proc->nice) + "  ·  " +
@@ -320,6 +322,7 @@ void ProcessPage::Impl::update_footer() {
     end_btn_.set_sensitive(true);
   } else {
     selected_name_.set_text("No process selected");
+    selected_start_ = 0;
     selected_stats_.set_text("");
     end_btn_.set_sensitive(false);
   }
@@ -368,9 +371,23 @@ void ProcessPage::Impl::rebuild() {
       else ranks.push_back(proc.rss_bytes);
     }
   }
+  // A reused PID is a different process. Drop the highlight before it can
+  // be used for End Task under the old identity.
+  bool identity_changed = false;
+  if (selected_pid_ > 0 && snap_ && selected_start_ > 0) {
+    for (const Proc& proc : snap_->procs) {
+      if (proc.pid != selected_pid_) continue;
+      if (proc.start > 0 && proc.start != selected_start_) {
+        selected_pid_ = 0;
+        selected_start_ = 0;
+        identity_changed = true;
+      }
+      break;
+    }
+  }
   const bool structure = ids == struct_ids_ && ranks == struct_ranks_ && filter_text_ == struct_filter_ &&
                          tree_ == struct_tree_ && sort_ == struct_sort_ && desc_ == struct_desc_;
-  if (structure && !rows_.empty()) {
+  if (structure && !rows_.empty() && !identity_changed) {
     update_footer();
     list_.queue_draw();
     return;
@@ -385,8 +402,9 @@ void ProcessPage::Impl::rebuild() {
   if (snap_) rows_ = flatten_processes(snap_->procs, filter_text_, sort_, desc_, tree_);
   // The highlight has to be a row the list is actually showing. A process
   // that the filter hid, or that exited, must not stay armed for End Task.
+  // A reused PID was cleared above. Do not arm the new process in its place.
   if (!selected_visible()) selected_pid_ = 0;
-  if (selected_pid_ == 0 && snap_ && !rows_.empty()) {
+  if (!identity_changed && selected_pid_ == 0 && snap_ && !rows_.empty()) {
     selected_pid_ = snap_->procs[static_cast<std::size_t>(rows_[0].index)].pid;
   }
   const int height = std::max(kRowH, static_cast<int>(rows_.size()) * kRowH);

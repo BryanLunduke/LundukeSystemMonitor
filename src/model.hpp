@@ -87,6 +87,8 @@ struct Proc {
   int threads = 1;
   uint64_t utime = 0;
   uint64_t stime = 0;
+  // starttime from /proc. A reused PID has a new value. An exec does not.
+  uint64_t start = 0;
   uint64_t rss_bytes = 0;
   double cpu = 0;
 };
