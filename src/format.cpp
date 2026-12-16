@@ -161,8 +161,12 @@ std::string summary_text(const Snapshot& snap, Page page, const Proc* selected) 
   }
   out << "Disk: read " << format_rate(snap.disk_read_bps) << "  write " << format_rate(snap.disk_write_bps)
       << "\n";
-  out << "Processes: " << format_count(static_cast<uint64_t>(snap.process_count))
-      << "  Threads: " << format_count(static_cast<uint64_t>(snap.thread_count)) << "\n";
+  // process_detail < 0 means this sample did not walk /proc. Zero is "not counted",
+  // so Copy and Save Snapshot must not report a process count of zero.
+  if (snap.process_detail >= 0) {
+    out << "Processes: " << format_count(static_cast<uint64_t>(snap.process_count))
+        << "  Threads: " << format_count(static_cast<uint64_t>(snap.thread_count)) << "\n";
+  }
   if (selected) {
     out << "Selected: " << selected->name << "  PID " << selected->pid << "  CPU "
         << format_cpu_cell(selected->cpu) << "  Mem " << format_bytes(static_cast<double>(selected->rss_bytes))

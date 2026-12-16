@@ -246,9 +246,13 @@ int main() {
   lsm::Snapshot quiet = lsm::sample_once(std::string(FIXTURE_DIR) + "/proc",
                                          std::string(FIXTURE_DIR) + "/sys", &snap, none);
   CHECK(quiet.process_count == 0);
+  CHECK(quiet.thread_count == 0);
   CHECK(quiet.procs.empty());
   CHECK(quiet.process_detail == -1);
   CHECK(quiet.mem_total == snap.mem_total);
+  const std::string quiet_summary = lsm::summary_text(quiet, lsm::Page::Overview, nullptr);
+  CHECK(quiet_summary.find("Processes:") == std::string::npos);
+  CHECK(quiet_summary.find("Memory:") != std::string::npos);
   lsm::SampleOptions resident;
   resident.processes = lsm::ProcessDetail::Resident;
   lsm::Snapshot mem_page = lsm::sample_once(std::string(FIXTURE_DIR) + "/proc",
