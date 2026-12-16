@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.lunduke.SystemMonitor</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Lunduke System Monitor</name>
+  <summary>System monitor for LCOS</summary>
+  <description>
+    <p>Lunduke System Monitor is the default system monitor for LCOS. It is a small window with CPU, memory, network, and process pages, drawn in the dark Vector Console style.</p>
+    <p>It reads /proc and /sys directly. There is no systemd and no network access. The window size and the last page are remembered.</p>
+  </description>
+  <launchable type="desktop-id">org.lunduke.SystemMonitor.desktop</launchable>
+  <provides>
+    <binary>lunduke-system-monitor</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-16">
+      <description>
+        <p>First release. Overview, CPU, memory, network, and process pages, with a classic menu bar.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+  <developer id="org.lunduke">
+    <name>LCOS</name>
+  </developer>
+  <url type="homepage">https://github.com/BryanLunduke/LundukeSystemMonitor</url>
+</component>

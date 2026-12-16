@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 LCOS <lcos@lunduke.com>
+
+#include "actions.hpp"
+#include "format.hpp"
+#include "parse.hpp"
+#include "sample.hpp"
+#include "settings.hpp"
+
+#include <signal.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+namespace {
+
+int failures = 0;
+
+void check(bool cond, const char* file, int line, const char* text) {
+  if (cond) return;
+  std::cerr << file << ":" << line << "  " << text << "\n";
+  ++failures;
+}
+
+#define CHECK(cond) check(static_cast<bool>(cond), __FILE__, __LINE__, #cond)
+
+std::string slurp(const std::string& path) {
+  std::ifstream in(path);
+  return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+}  // namespace
+
+int main() {
+  char tmpl[] = "/tmp/lsm-test-XXXXXX";
+  char* dir = mkdtemp(tmpl);
+  if (!dir) return 2;
+  setenv("HOME", dir, 1);
+  setenv("XDG_CONFIG_HOME", dir, 1);
+
+  std::vector<lsm::CpuTimes> cpus;
+  CHECK(lsm::parse_stat(slurp(std::string(FIXTURE_DIR) + "/proc/stat"), cpus));
+  CHECK(cpus.size() == 3);
+  CHECK(cpus[0].name == "cpu");
+  CHECK(cpus[0].user == 1000);
+  CHECK(cpus[0].system == 500);
+  CHECK(cpus[0].idle == 8500);
+  CHECK(cpus[0].irq == 100);
+  CHECK(cpus[1].name == "cpu0");
+  CHECK(cpus[2].name == "cpu1");
+
+  lsm::CpuTimes next = cpus[0];
+  next.user = 1100;
+  next.system = 600;
+  next.idle = 8600;
+  next.irq = 120;
+  next.softirq = 60;
+  lsm::cpu_delta(next, cpus[0]);
+  CHECK(std::fabs(next.busy - (230.0 / 330.0 * 100.0)) < 0.01);
+  CHECK(std::fabs(next.kernel - (130.0 / 330.0 * 100.0)) < 0.01);
+
+  lsm::CpuTimes backward = cpus[0];
+  backward.user = 1;
+  lsm::cpu_delta(backward, cpus[0]);
+  CHECK(backward.busy == 0);
+
+  lsm::MemRaw mem;
+  CHECK(lsm::parse_meminfo(slurp(std::string(FIXTURE_DIR) + "/proc/meminfo"), mem));
+  CHECK(mem.total == 32768000ull * 1024ull);
+  CHECK(mem.has_available);
+  CHECK(mem.available == 13316915ull * 1024ull);
+  lsm::MemParts parts = lsm::mem_parts(mem);
+  CHECK(parts.cache / 1024 == 9005466ull);
+  CHECK(parts.shared / 1024 == 943718ull);
+  CHECK(parts.kernel / 1024 == 851968ull);
+  CHECK(parts.free / 1024 == 7969177ull);
+  CHECK(parts.apps / 1024 == 13997671ull);
+  CHECK(parts.apps + parts.kernel + parts.shared + parts.cache + parts.free == mem.total);
+
+  lsm::MemRaw missing;
+  CHECK(lsm::parse_meminfo("MemTotal: 1000 kB\nMemFree: 100 kB\nBuffers: 50 kB\nCached: 25 kB\n", missing));
+  CHECK(!missing.has_available);
+  CHECK(missing.available == (100 + 50 + 25) * 1024ull);
+
+  std::vector<lsm::Iface> ifaces;
+  CHECK(lsm::parse_netdev(slurp(std::string(FIXTURE_DIR) + "/proc/net/dev"), ifaces));
+  CHECK(ifaces.size() == 3);
+  CHECK(ifaces[0].name == "lo");
+  CHECK(ifaces[0].rx_bytes == 1000);
+  CHECK(ifaces[0].tx_bytes == 2000);
+  CHECK(ifaces[1].name == "eth0");
+  CHECK(ifaces[1].rx_bytes == 5000000);
+  CHECK(ifaces[1].tx_bytes == 800000);
+  CHECK(ifaces[2].name == "wlan0");
+
+  std::vector<lsm::Disk> disks;
+  CHECK(lsm::parse_diskstats(slurp(std::string(FIXTURE_DIR) + "/proc/diskstats"), disks));
+  CHECK(disks.size() == 2);
+  CHECK(disks[0].name == "sda");
+  CHECK(disks[0].reads == 100);
+  CHECK(disks[0].sectors_read == 2000);
+  CHECK(disks[0].writes == 50);
+  CHECK(disks[0].sectors_written == 800);
+  CHECK(disks[1].name == "loop0");
+
+  double load = 0;
+  CHECK(lsm::parse_loadavg(slurp(std::string(FIXTURE_DIR) + "/proc/loadavg"), load));
+  CHECK(std::fabs(load - 1.42) < 0.0001);
+  double up = 0;
+  CHECK(lsm::parse_uptime(slurp(std::string(FIXTURE_DIR) + "/proc/uptime"), up));
+  CHECK(up == 274320.0);
+  CHECK(lsm::format_uptime(up) == "3d 04:12");
+  CHECK(lsm::format_uptime(3661) == "1:01");
+  CHECK(lsm::format_uptime(90) == "1m 30s");
+
+  lsm::PidStat st;
+  CHECK(lsm::parse_pid_stat(slurp(std::string(FIXTURE_DIR) + "/proc/42/stat"), st));
+  CHECK(st.pid == 42);
+  CHECK(st.comm == "bash");
+  CHECK(st.ppid == 1);
+  CHECK(st.utime == 50);
+  CHECK(st.stime == 25);
+  CHECK(st.threads == 1);
+  CHECK(lsm::parse_pid_stat("7 (my (app) name) S 1 0 0 0 -1 0 0 0 0 0 3 4 0 0 20 0 2 0\n", st));
+  CHECK(st.comm == "my (app) name");
+  CHECK(st.ppid == 1);
+  CHECK(st.utime == 3);
+  CHECK(st.stime == 4);
+  CHECK(st.threads == 2);
+  CHECK(!lsm::parse_pid_stat("nope", st));
+
+  lsm::PidStatm stm;
+  CHECK(lsm::parse_pid_statm(slurp(std::string(FIXTURE_DIR) + "/proc/42/statm"), stm));
+  CHECK(stm.resident_pages == 40);
+  CHECK(stm.shared_pages == 10);
+
+  std::string route;
+  CHECK(lsm::parse_route(slurp(std::string(FIXTURE_DIR) + "/proc/net/route"), route));
+  CHECK(route == "eth0");
+  std::vector<std::pair<std::string, int>> wifi;
+  CHECK(lsm::parse_wireless(slurp(std::string(FIXTURE_DIR) + "/proc/net/wireless"), wifi));
+  CHECK(wifi.size() == 1);
+  CHECK(wifi[0].first == "wlan0");
+  CHECK(wifi[0].second == -54);
+
+  lsm::CpuInfo info;
+  CHECK(lsm::parse_cpuinfo(slurp(std::string(FIXTURE_DIR) + "/proc/cpuinfo"), info));
+  CHECK(info.threads == 2);
+  CHECK(info.cores == 2);
+  CHECK(std::fabs(info.mhz - 3800.0) < 0.01);
+
+  CHECK(lsm::display_name("bash", "/bin/bash --login") == "bash");
+  CHECK(lsm::display_name("lunduke-system-", "/usr/bin/lunduke-system-monitor") == "lunduke-system-monitor");
+  CHECK(lsm::display_name("Web Content", "/usr/lib/firefox/firefox-esr -contentproc") == "Web Content");
+  CHECK(lsm::display_name("kthreadd", "") == "kthreadd");
+
+  CHECK(std::fabs(lsm::proc_cpu_percent(100, 150, 0.5, 100) - 100.0) < 0.01);
+  CHECK(lsm::proc_cpu_percent(150, 100, 0.5, 100) == 0);
+
+  lsm::Proc init;
+  init.pid = 1;
+  init.ppid = 0;
+  init.name = "init";
+  init.cpu = 0.1;
+  lsm::Proc bash;
+  bash.pid = 2;
+  bash.ppid = 1;
+  bash.name = "bash";
+  bash.cpu = 1;
+  lsm::Proc fox;
+  fox.pid = 3;
+  fox.ppid = 2;
+  fox.name = "firefox";
+  fox.cpu = 10;
+  std::vector<lsm::Proc> procs = {init, bash, fox};
+  auto tree = lsm::flatten_processes(procs, "firefox", lsm::SortKey::Cpu, true, true);
+  CHECK(tree.size() == 3);
+  CHECK(procs[static_cast<std::size_t>(tree[0].index)].name == "init");
+  CHECK(procs[static_cast<std::size_t>(tree[2].index)].name == "firefox");
+  CHECK(tree[2].depth == 2);
+  CHECK(tree[2].prefix.find("└") != std::string::npos);
+  auto flat = lsm::flatten_processes(procs, "firefox", lsm::SortKey::Cpu, true, false);
+  CHECK(flat.size() == 1);
+  CHECK(procs[static_cast<std::size_t>(flat[0].index)].pid == 3);
+  auto all = lsm::flatten_processes(procs, "", lsm::SortKey::Cpu, true, false);
+  CHECK(all.size() == 3);
+  CHECK(procs[static_cast<std::size_t>(all[0].index)].pid == 3);
+
+  CHECK(lsm::format_bytes(512) == "512 B");
+  CHECK(lsm::format_bytes(9.4 * 1024 * 1024) == "9.4 MB");
+  CHECK(lsm::format_bytes(1.80 * 1024 * 1024 * 1024) == "1.80 GB");
+  CHECK(lsm::format_bytes(18.6 * 1024.0 * 1024.0 * 1024.0) == "18.6 GB");
+  CHECK(lsm::format_rate(2.2 * 1024 * 1024) == "2.2 MB/s");
+  CHECK(lsm::format_rate(410 * 1024) == "410 KB/s");
+  CHECK(lsm::format_rate(4.0 * 1024) == "4.0 KB/s");
+  CHECK(lsm::format_rate(0.4 * 1024) == "0.4 KB/s");
+  CHECK(lsm::format_rate(0) == "0 KB/s");
+  CHECK(lsm::format_count(1108) == "1,108");
+  CHECK(lsm::format_count(241) == "241");
+  CHECK(lsm::format_percent_int(24.2) == "24%");
+  CHECK(lsm::format_cpu_cell(14.62) == "14.6");
+  CHECK(lsm::format_freq(3800) == "3.8 GHz");
+  CHECK(lsm::format_speed(1000) == "1 Gbit/s");
+  CHECK(lsm::format_gb_pair(18ull * 1024 * 1024 * 1024, 31ull * 1024 * 1024 * 1024).find("18.0 / 31.0 GB") == 0);
+
+  lsm::Snapshot snap = lsm::sample_once(std::string(FIXTURE_DIR) + "/proc", std::string(FIXTURE_DIR) + "/sys", nullptr);
+  CHECK(snap.threads == 2);
+  CHECK(snap.cores == 2);
+  CHECK(std::fabs(snap.mhz - 3800) < 0.1);
+  CHECK(snap.has_load);
+  CHECK(std::fabs(snap.load1 - 1.42) < 0.001);
+  CHECK(std::fabs(snap.uptime - 274320) < 0.1);
+  CHECK(std::fabs(snap.temp_c - 54) < 0.1);
+  CHECK(snap.primary_iface == "eth0");
+  CHECK(snap.mem_total == 32768000ull * 1024ull);
+  CHECK(snap.process_count == 2);
+  bool saw_bash = false;
+  const long page = sysconf(_SC_PAGESIZE);
+  for (const lsm::Proc& proc : snap.procs) {
+    if (proc.pid == 42) {
+      saw_bash = true;
+      CHECK(proc.name == "bash");
+      CHECK(proc.ppid == 1);
+      CHECK(proc.rss_bytes == 40ull * static_cast<unsigned long>(page));
+      CHECK(!proc.user.empty());
+    }
+  }
+  CHECK(saw_bash);
+  bool eth_up = false;
+  for (const lsm::Iface& iface : snap.ifaces) {
+    if (iface.name == "eth0") {
+      eth_up = iface.up && iface.speed_mbps == 1000;
+    }
+    if (iface.name == "wlan0") CHECK(iface.has_signal && iface.signal_dbm == -54);
+  }
+  CHECK(eth_up);
+  CHECK(!snap.has_delta);
+  lsm::Snapshot again =
+      lsm::sample_once(std::string(FIXTURE_DIR) + "/proc", std::string(FIXTURE_DIR) + "/sys", &snap);
+  CHECK(again.has_delta);
+  CHECK(again.cpu_busy == 0);
+
+  CHECK(!lsm::parse_stat("", cpus));
+  CHECK(!lsm::parse_netdev("not a table\n", ifaces));
+
+  lsm::Settings settings;
+  settings.width = 800;
+  settings.height = 600;
+  settings.page = lsm::Page::Memory;
+  settings.interval_ms = 2000;
+  settings.compact = true;
+  settings.confirm_end = false;
+  settings.sort = lsm::SortKey::Mem;
+  settings.tree = false;
+  settings.save();
+  lsm::Settings loaded;
+  loaded.load();
+  CHECK(loaded.width == 800);
+  CHECK(loaded.height == 600);
+  CHECK(loaded.page == lsm::Page::Memory);
+  CHECK(loaded.interval_ms == 2000);
+  CHECK(loaded.compact);
+  CHECK(!loaded.confirm_end);
+  CHECK(loaded.sort == lsm::SortKey::Mem);
+  CHECK(!loaded.tree);
+  {
+    std::ofstream junk(lsm::settings_path());
+    junk << "this is not an ini file {{{";
+  }
+  lsm::Settings broken;
+  broken.load();
+  CHECK(broken.width == 480);
+
+  auto refused = lsm::signal_process(1, SIGTERM);
+  CHECK(!refused.ok);
+  auto self = lsm::signal_process(static_cast<int>(getpid()), SIGTERM);
+  CHECK(!self.ok);
+  auto gone = lsm::signal_process(1 << 30, SIGTERM);
+  CHECK(!gone.ok);
+  auto nice = lsm::renice_process(static_cast<int>(getpid()), 0);
+  CHECK(nice.ok);
+  if (geteuid() != 0) {
+    auto denied = lsm::renice_process(static_cast<int>(getpid()), -1);
+    CHECK(!denied.ok);
+    lsm::renice_process(static_cast<int>(getpid()), 0);
+  }
+
+  if (failures) {
+    std::cerr << failures << " checks failed\n";
+    return 1;
+  }
+  std::cout << "parse tests ok\n";
+  return 0;
+}

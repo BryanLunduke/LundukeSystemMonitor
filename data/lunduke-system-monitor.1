@@ -1,0 +1,60 @@
+.TH LUNDUKE-SYSTEM-MONITOR 1 "December 2026" "LCOS" "User Commands"
+.SH NAME
+lunduke-system-monitor \- system monitor for LCOS
+.SH SYNOPSIS
+.B lunduke-system-monitor
+[\fB\-\-version\fR]
+[\fB\-\-help\fR]
+[\fB\-\-page\fR \fIname\fR]
+[\fB\-\-geometry\fR \fIWxH\fR]
+[\fB\-\-interval-ms\fR \fIN\fR]
+.SH DESCRIPTION
+.B lunduke-system-monitor
+is the desktop system monitor for LCOS. The window is about 480 by 400
+pixels, with a classic menu bar and five pages: Overview, CPU, Memory,
+Network, and Processes. The panels inside the window are drawn by the
+program. The menu bar and the window frame follow the GTK theme.
+.PP
+Overview stacks CPU, memory, and network graphs. CPU adds a kernel line,
+load, temperature, and per-core bars. Memory adds a used-plus-cache line,
+available and swap, and a breakdown of apps, kernel, shared, cache, and
+free. A wider window also lists the largest processes. Network draws
+receive above a centre line and send below it, with interface rates.
+A wider window adds a top-talkers panel.
+.PP
+Processes lists the tree from
+.BR /proc ,
+with a filter and an End Task button. End Task sends SIGTERM, and only to
+a process you own. Kill sends SIGKILL. Priority uses setpriority. A wider
+window adds PID, user, and a Net column.
+.PP
+Samples are taken on a background thread so the window stays responsive.
+The default interval is one second. Disk counters from
+.B /proc/diskstats
+are included in Edit, Copy. Nothing in the program opens a network
+connection, and it does not talk to systemd.
+.PP
+Per-process network byte rates are not available without a privileged
+packet counter. Scanning every process file descriptor to match
+.B /proc/net/tcp
+inodes would only show that a socket exists, not how many bytes it moved,
+and it costs too much for a one-second refresh. The Net column and the
+top-talkers panel therefore show an em dash.
+.SH OPTIONS
+.TP
+.B \-\-page \fIname\fR
+Open overview, cpu, memory, network, or processes.
+.TP
+.B \-\-geometry \fIWxH\fR
+Set the initial window size, for example 800x600.
+.TP
+.B \-\-interval-ms \fIN\fR
+Sampling interval in milliseconds, from 200 to 30000.
+.SH FILES
+.TP
+.I ~/.config/lunduke-system-monitor/settings.ini
+Window size, last page, update interval, and process-list preferences.
+.SH AUTHOR
+LCOS <lcos@lunduke.com>
+.SH SEE ALSO
+The GNU General Public License, version 3 or later.

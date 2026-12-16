@@ -1,0 +1,524 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 LCOS <lcos@lunduke.com>
+
+#include "window.hpp"
+
+#include "actions.hpp"
+#include "draw.hpp"
+#include "format.hpp"
+#include "version.hpp"
+
+#include <gdk/gdkkeysyms.h>
+#include <glibmm/main.h>
+#include <gtkmm/main.h>
+#include <gtkmm/aboutdialog.h>
+#include <gtkmm/accelgroup.h>
+#include <gtkmm/clipboard.h>
+#include <gtkmm/editable.h>
+#include <gtkmm/menu.h>
+#include <gtkmm/menuitem.h>
+#include <gtkmm/messagedialog.h>
+#include <gtkmm/separatormenuitem.h>
+
+#include <algorithm>
+#include <iostream>
+
+namespace lsm {
+namespace {
+
+constexpr Page kPages[] = {Page::Overview, Page::Cpu, Page::Memory, Page::Network, Page::Processes};
+
+}  // namespace
+
+TabStrip::TabStrip() {
+  set_size_request(-1, 24);
+  add_events(Gdk::BUTTON_PRESS_MASK);
+}
+
+void TabStrip::set_page(Page page) {
+  if (page_ == page) return;
+  page_ = page;
+  queue_draw();
+}
+
+bool TabStrip::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
+  const double W = get_allocated_width();
+  paint_bg(cr, W, 24);
+  const char* labels[] = {"OVERVIEW", "CPU", "MEMORY", "NETWORK", "PROCESSES"};
+  const Rgb colors[] = {theme::green, theme::green, theme::magenta, theme::cyan, theme::amber};
+  hits_.clear();
+  double x = 12;
+  for (int i = 0; i < 5; ++i) {
+    const bool on = page_ == kPages[i];
+    const Rgb color = on ? colors[i] : theme::muted;
+    auto layout = create_pango_layout(labels[i]);
+    Pango::FontDescription font("DejaVu Sans Bold 8");
+    layout->set_font_description(font);
+    Pango::AttrList attrs;
+    auto spacing = Pango::Attribute::create_attr_letter_spacing(1400);
+    attrs.insert(spacing);
+    layout->set_attributes(attrs);
+    int tw = 0;
+    int th = 0;
+    layout->get_pixel_size(tw, th);
+    cr->set_source_rgb(color.r, color.g, color.b);
+    cr->move_to(x, 5);
+    layout->show_in_cairo_context(cr);
+    if (on) {
+      cr->set_source_rgb(colors[i].r, colors[i].g, colors[i].b);
+      cr->set_line_width(2);
+      cr->move_to(x, 21.5);
+      cr->line_to(x + tw, 21.5);
+      cr->stroke();
+    }
+    hits_.push_back(Hit{kPages[i], x - 6, x + tw + 10});
+    x += tw + 18;
+  }
+  cr->set_source_rgba(theme::muted.r, theme::muted.g, theme::muted.b, 0.25);
+  cr->set_line_width(1);
+  cr->move_to(0, 23.5);
+  cr->line_to(W, 23.5);
+  cr->stroke();
+  return false;
+}
+
+bool TabStrip::on_button_press_event(GdkEventButton* event) {
+  if (event->button != 1) return false;
+  for (const Hit& hit : hits_) {
+    if (event->x >= hit.x0 && event->x <= hit.x1) {
+      signal_page.emit(hit.page);
+      return true;
+    }
+  }
+  return false;
+}
+
+StatusBar::StatusBar() { set_size_request(-1, 18); }
+
+void StatusBar::set_state(const Snapshot* snap, bool expanded, const std::string& notice) {
+  snap_ = snap;
+  expanded_ = expanded;
+  notice_ = notice;
+}
+
+bool StatusBar::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
+  const double W = get_allocated_width();
+  const double H = get_allocated_height();
+  cr->set_source_rgb(0.012, 0.02, 0.035);
+  cr->rectangle(0, 0, W, H);
+  cr->fill();
+  cr->set_source_rgba(theme::muted.r, theme::muted.g, theme::muted.b, 0.28);
+  cr->set_line_width(1);
+  cr->move_to(0, 0.5);
+  cr->line_to(W, 0.5);
+  cr->stroke();
+  std::string left = "Uptime —";
+  if (snap_) {
+    if (expanded_) {
+      left = "Processes: " + format_count(static_cast<uint64_t>(std::max(0, snap_->process_count))) +
+             "    Threads: " + format_count(static_cast<uint64_t>(std::max(0, snap_->thread_count))) +
+             "    Uptime: " + format_uptime(snap_->uptime);
+    } else {
+      left = "Uptime " + format_uptime(snap_->uptime);
+    }
+  }
+  show_text(*this, cr, left, 8, 2, "DejaVu Sans 8", theme::muted, Align::Left, W * 0.72);
+  if (!notice_.empty()) {
+    show_text(*this, cr, notice_, W - 8, 2, "DejaVu Sans 8", theme::text, Align::Right, W * 0.45);
+  }
+  return false;
+}
+
+MainWindow::MainWindow(Settings settings) : settings_(std::move(settings)), processes_(settings_) {
+  accel_ = Gtk::AccelGroup::create();
+  add_accel_group(accel_);
+  set_default_size(settings_.width, settings_.height);
+  set_size_request(360, 280);
+  if (settings_.always_on_top) set_keep_above(true);
+
+  build_menu();
+  body_.get_style_context()->add_class("lsm-body");
+  stack_.set_transition_type(Gtk::STACK_TRANSITION_TYPE_NONE);
+  stack_.get_style_context()->add_class("lsm-stack");
+  stack_.add(overview_, "overview");
+  stack_.add(cpu_, "cpu");
+  stack_.add(memory_, "memory");
+  stack_.add(network_, "network");
+  stack_.add(processes_, "processes");
+
+  root_.pack_start(menubar_, Gtk::PACK_SHRINK);
+  body_.pack_start(tabs_, Gtk::PACK_SHRINK);
+  body_.pack_start(stack_, Gtk::PACK_EXPAND_WIDGET);
+  body_.pack_start(status_, Gtk::PACK_SHRINK);
+  root_.pack_start(body_, Gtk::PACK_EXPAND_WIDGET);
+  add(root_);
+
+  tabs_.signal_page.connect([this](Page page) { set_page(page, false); });
+  processes_.signal_end_task().connect([this] { end_selected(SIGTERM); });
+  processes_.signal_prefs().connect([this] { save_process_prefs(); });
+
+  block_menu_ = true;
+  if (always_item_) always_item_->set_active(settings_.always_on_top);
+  if (compact_item_) compact_item_->set_active(settings_.compact);
+  if (confirm_item_) confirm_item_->set_active(settings_.confirm_end);
+  block_menu_ = false;
+
+  set_page(settings_.page, false);
+  apply_interval(settings_.interval_ms, false);
+  sampler_.dispatcher().connect([this] { on_sample(); });
+  sampler_.start();
+}
+
+MainWindow::~MainWindow() {
+  closing_ = true;
+  sampler_.stop();
+}
+
+void MainWindow::set_self_test(bool enabled) {
+  self_test_ = enabled;
+  if (!enabled) return;
+  signal_map().connect([this] {
+    int w = 0;
+    int h = 0;
+    get_size(w, h);
+    std::cout << "size=" << w << "x" << h << "\n";
+    std::cout << "page=" << page_id(page_) << "\n";
+    std::cout << "self-test ok\n" << std::flush;
+    Glib::signal_timeout().connect_once([] { Gtk::Main::quit(); }, 200);
+  });
+}
+
+void MainWindow::build_menu() {
+  auto sep = [](Gtk::Menu* menu) { menu->append(*Gtk::manage(new Gtk::SeparatorMenuItem())); };
+  auto item = [](Gtk::Menu* menu, const char* label) {
+    auto* entry = Gtk::manage(new Gtk::MenuItem(label, true));
+    menu->append(*entry);
+    return entry;
+  };
+
+  auto* file_menu = Gtk::manage(new Gtk::Menu());
+  auto* file = Gtk::manage(new Gtk::MenuItem("_File", true));
+  file->set_submenu(*file_menu);
+  auto* quit = item(file_menu, "_Quit");
+  quit->add_accelerator("activate", accel_, GDK_KEY_q, Gdk::CONTROL_MASK, Gtk::ACCEL_VISIBLE);
+  quit->signal_activate().connect([this] { close(); });
+  menubar_.append(*file);
+
+  auto* edit_menu = Gtk::manage(new Gtk::Menu());
+  auto* edit = Gtk::manage(new Gtk::MenuItem("_Edit", true));
+  edit->set_submenu(*edit_menu);
+  auto* copy = item(edit_menu, "_Copy");
+  copy->signal_activate().connect([this] { copy_summary(); });
+  menubar_.append(*edit);
+
+  auto* view_menu = Gtk::manage(new Gtk::Menu());
+  auto* view = Gtk::manage(new Gtk::MenuItem("_View", true));
+  view->set_submenu(*view_menu);
+  const char* page_labels[] = {"_Overview", "_CPU", "_Memory", "_Network", "_Processes"};
+  const guint page_keys[] = {GDK_KEY_1, GDK_KEY_2, GDK_KEY_3, GDK_KEY_4, GDK_KEY_5};
+  for (int i = 0; i < 5; ++i) {
+    page_items_[i] = Gtk::manage(new Gtk::RadioMenuItem(page_group_, page_labels[i], true));
+    page_items_[i]->add_accelerator("activate", accel_, page_keys[i], Gdk::CONTROL_MASK, Gtk::ACCEL_VISIBLE);
+    view_menu->append(*page_items_[i]);
+    page_items_[i]->signal_activate().connect([this, i] {
+      if (block_menu_) return;
+      set_page(kPages[i], true);
+    });
+  }
+  sep(view_menu);
+  always_item_ = Gtk::manage(new Gtk::CheckMenuItem("_Always on Top", true));
+  view_menu->append(*always_item_);
+  always_item_->signal_toggled().connect([this] {
+    if (block_menu_) return;
+    settings_.always_on_top = always_item_->get_active();
+    set_keep_above(settings_.always_on_top);
+    settings_.save();
+  });
+
+  auto* interval = Gtk::manage(new Gtk::MenuItem("Update _Interval", true));
+  auto* interval_menu = Gtk::manage(new Gtk::Menu());
+  interval->set_submenu(*interval_menu);
+  const char* interval_labels[] = {"0.5 seconds", "_1 second", "_2 seconds", "_5 seconds"};
+  for (int i = 0; i < 4; ++i) {
+    interval_items_[i] = Gtk::manage(new Gtk::RadioMenuItem(interval_group_, interval_labels[i], true));
+    interval_menu->append(*interval_items_[i]);
+    const int ms = interval_values_[i];
+    interval_items_[i]->signal_activate().connect([this, ms] {
+      if (block_menu_) return;
+      apply_interval(ms, true);
+    });
+  }
+  view_menu->append(*interval);
+  sep(view_menu);
+  compact_item_ = Gtk::manage(new Gtk::CheckMenuItem("_Compact Mode", true));
+  compact_item_->add_accelerator("activate", accel_, GDK_KEY_m, Gdk::CONTROL_MASK, Gtk::ACCEL_VISIBLE);
+  view_menu->append(*compact_item_);
+  compact_item_->signal_toggled().connect([this] {
+    if (block_menu_) return;
+    settings_.compact = compact_item_->get_active();
+    settings_.save();
+    refresh();
+  });
+  menubar_.append(*view);
+
+  auto* process_menu = Gtk::manage(new Gtk::Menu());
+  auto* process = Gtk::manage(new Gtk::MenuItem("_Process", true));
+  process->set_submenu(*process_menu);
+  auto* end = item(process_menu, "End _Task");
+  end->signal_activate().connect([this] { end_selected(SIGTERM); });
+  auto* kill = item(process_menu, "_Kill");
+  kill->signal_activate().connect([this] { end_selected(SIGKILL); });
+  sep(process_menu);
+  auto* priority = Gtk::manage(new Gtk::MenuItem("_Priority", true));
+  auto* priority_menu = Gtk::manage(new Gtk::Menu());
+  priority->set_submenu(*priority_menu);
+  const char* nice_labels[] = {"_High", "A_bove Normal", "_Normal", "Be_low Normal", "_Low"};
+  const int nice_values[] = {-5, -1, 0, 5, 10};
+  for (int i = 0; i < 5; ++i) {
+    auto* nice = item(priority_menu, nice_labels[i]);
+    const int value = nice_values[i];
+    nice->signal_activate().connect([this, value] { renice_selected(value); });
+  }
+  process_menu->append(*priority);
+  sep(process_menu);
+  confirm_item_ = Gtk::manage(new Gtk::CheckMenuItem("_Confirm End Task", true));
+  process_menu->append(*confirm_item_);
+  confirm_item_->signal_toggled().connect([this] {
+    if (block_menu_) return;
+    settings_.confirm_end = confirm_item_->get_active();
+    settings_.save();
+  });
+  menubar_.append(*process);
+
+  auto* window_menu = Gtk::manage(new Gtk::Menu());
+  auto* window = Gtk::manage(new Gtk::MenuItem("_Window", true));
+  window->set_submenu(*window_menu);
+  auto* close_item = item(window_menu, "_Close");
+  close_item->add_accelerator("activate", accel_, GDK_KEY_w, Gdk::CONTROL_MASK, Gtk::ACCEL_VISIBLE);
+  close_item->signal_activate().connect([this] { close(); });
+  menubar_.append(*window);
+
+  auto* help_menu = Gtk::manage(new Gtk::Menu());
+  auto* help = Gtk::manage(new Gtk::MenuItem("_Help", true));
+  help->set_submenu(*help_menu);
+  auto* about = item(help_menu, "_About");
+  about->signal_activate().connect([this] { show_about(); });
+  menubar_.append(*help);
+}
+
+void MainWindow::set_page(Page page, bool from_menu) {
+  page_ = page;
+  settings_.page = page;
+  // The child has to be shown before the stack will display it. show_all()
+  // runs after construction, so on_map() applies this again.
+  if (Gtk::Widget* child = stack_.get_child_by_name(page_id(page))) {
+    child->show();
+    stack_.set_visible_child(*child);
+  }
+  tabs_.set_page(page);
+  set_title(page_title(page));
+  if (!from_menu) {
+    block_menu_ = true;
+    const int index = static_cast<int>(page);
+    if (index >= 0 && index < 5 && page_items_[index]) page_items_[index]->set_active(true);
+    block_menu_ = false;
+  }
+  refresh();
+  if (!closing_) settings_.save();
+}
+
+void MainWindow::apply_interval(int ms, bool from_menu) {
+  if (ms < 200) ms = 200;
+  if (ms > 30000) ms = 30000;
+  settings_.interval_ms = ms;
+  sampler_.set_interval_ms(ms);
+  if (!from_menu) {
+    block_menu_ = true;
+    for (int i = 0; i < 4; ++i) {
+      if (interval_values_[i] == ms && interval_items_[i]) interval_items_[i]->set_active(true);
+    }
+    block_menu_ = false;
+  }
+  if (!closing_) settings_.save();
+}
+
+bool MainWindow::expanded() const {
+  if (settings_.compact) return false;
+  int w = 0;
+  int h = 0;
+  get_size(w, h);
+  if (w < 2) w = settings_.width;
+  return w >= 700;
+}
+
+void MainWindow::push_history() {
+  if (!snap_.has_delta) return;
+  double used_frac = 0;
+  double plus_frac = 0;
+  if (snap_.mem_total > 0) {
+    const double total = static_cast<double>(snap_.mem_total);
+    double used = snap_.mem_available <= snap_.mem_total
+                      ? static_cast<double>(snap_.mem_total - snap_.mem_available)
+                      : 0;
+    double plus = snap_.mem_free <= snap_.mem_total ? static_cast<double>(snap_.mem_total - snap_.mem_free) : 0;
+    used_frac = std::clamp(used / total, 0.0, 1.0);
+    plus_frac = std::clamp(plus / total, 0.0, 1.0);
+    if (plus_frac < used_frac) plus_frac = used_frac;
+  }
+  hist_.push(std::clamp(snap_.cpu_busy / 100.0, 0.0, 1.0), std::clamp(snap_.cpu_kernel / 100.0, 0.0, 1.0),
+             used_frac, plus_frac, std::max(0.0, snap_.rx_bps), std::max(0.0, snap_.tx_bps));
+}
+
+void MainWindow::refresh() {
+  const bool wide = expanded();
+  expanded_ = wide;
+  overview_.set_data(&snap_, &hist_, wide);
+  cpu_.set_data(&snap_, &hist_, wide);
+  memory_.set_data(&snap_, &hist_, wide);
+  network_.set_data(&snap_, &hist_, wide);
+  if (page_ == Page::Processes) processes_.set_snapshot(&snap_, wide);
+  else processes_.set_expanded(wide);
+  switch (page_) {
+    case Page::Overview: overview_.queue_draw(); break;
+    case Page::Cpu: cpu_.queue_draw(); break;
+    case Page::Memory: memory_.queue_draw(); break;
+    case Page::Network: network_.queue_draw(); break;
+    case Page::Processes: break;
+  }
+  std::string notice = notice_;
+  if (!notice.empty() && g_get_monotonic_time() > notice_until_) notice.clear();
+  status_.set_state(&snap_, wide, notice);
+  status_.queue_draw();
+}
+
+void MainWindow::on_sample() {
+  if (closing_) return;
+  snap_ = sampler_.latest();
+  push_history();
+  refresh();
+}
+
+void MainWindow::copy_summary() {
+  const Proc* selected = page_ == Page::Processes ? processes_.selected() : nullptr;
+  Gtk::Clipboard::get()->set_text(summary_text(snap_, page_, selected));
+  notify("Copied");
+}
+
+void MainWindow::end_selected(int sig) {
+  const Proc* proc = processes_.selected();
+  if (!proc) {
+    notify("Select a process first");
+    return;
+  }
+  const int pid = proc->pid;
+  const std::string name = proc->name;
+  if (settings_.confirm_end || sig == SIGKILL) {
+    const bool kill = sig == SIGKILL;
+    Gtk::MessageDialog dialog(*this, (kill ? "Kill " : "End ") + name + "?", false, Gtk::MESSAGE_QUESTION,
+                              Gtk::BUTTONS_NONE, true);
+    dialog.set_secondary_text("PID " + std::to_string(pid) +
+                              (kill ? " will be killed." : " will be asked to quit."));
+    dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+    dialog.add_button(kill ? "_Kill" : "_End Task", Gtk::RESPONSE_OK);
+    if (dialog.run() != Gtk::RESPONSE_OK) return;
+  }
+  const ActionResult result = signal_process(pid, sig);
+  notify(result.message.empty() ? "Could not signal that process" : result.message);
+}
+
+void MainWindow::renice_selected(int nice_value) {
+  const Proc* proc = processes_.selected();
+  if (!proc) {
+    notify("Select a process first");
+    return;
+  }
+  const int pid = proc->pid;
+  const ActionResult result = renice_process(pid, nice_value);
+  notify(result.message.empty() ? "Could not change priority" : result.message);
+}
+
+void MainWindow::save_process_prefs() {
+  settings_.tree = processes_.tree();
+  settings_.sort = processes_.sort_key();
+  settings_.sort_desc = processes_.sort_desc();
+  if (!closing_) settings_.save();
+}
+
+void MainWindow::show_about() {
+  Gtk::AboutDialog dialog;
+  dialog.set_transient_for(*this);
+  dialog.set_program_name(LSM_APP_NAME);
+  dialog.set_version(LSM_VERSION);
+  dialog.set_comments(
+      "A small system monitor for LCOS. It reads /proc and /sys directly. "
+      "There is no systemd and no network access.");
+  dialog.set_copyright("Copyright (C) 2026 LCOS <lcos@lunduke.com>");
+  dialog.set_license_type(Gtk::LICENSE_GPL_3_0);
+  dialog.set_website("https://github.com/BryanLunduke/LundukeSystemMonitor");
+  dialog.set_website_label("github.com/BryanLunduke/LundukeSystemMonitor");
+  dialog.run();
+}
+
+void MainWindow::notify(const std::string& text) {
+  notice_ = text;
+  notice_until_ = g_get_monotonic_time() + 4 * 1000000;
+  status_.queue_draw();
+  refresh();
+}
+
+bool MainWindow::on_delete_event(GdkEventAny* event) {
+  (void)event;
+  closing_ = true;
+  settings_.save();
+  sampler_.stop();
+  return false;
+}
+
+bool MainWindow::on_configure_event(GdkEventConfigure* event) {
+  const bool handled = Gtk::Window::on_configure_event(event);
+  if (event->width > 0 && event->height > 0 &&
+      (event->width != settings_.width || event->height != settings_.height)) {
+    settings_.width = event->width;
+    settings_.height = event->height;
+    if (size_save_.connected()) size_save_.disconnect();
+    size_save_ = Glib::signal_timeout().connect(
+        [this] {
+          if (!closing_) settings_.save();
+          return false;
+        },
+        400);
+  }
+  return handled;
+}
+
+bool MainWindow::on_key_press_event(GdkEventKey* event) {
+  const bool ctrl = (event->state & GDK_CONTROL_MASK) != 0;
+  if (ctrl && (event->keyval == GDK_KEY_c || event->keyval == GDK_KEY_C)) {
+    if (!dynamic_cast<Gtk::Editable*>(get_focus())) {
+      copy_summary();
+      return true;
+    }
+  }
+  if (ctrl && (event->keyval == GDK_KEY_f || event->keyval == GDK_KEY_F) && page_ == Page::Processes) {
+    processes_.focus_filter();
+    return true;
+  }
+  return Gtk::Window::on_key_press_event(event);
+}
+
+void MainWindow::on_map() {
+  Gtk::Window::on_map();
+  if (Gtk::Widget* child = stack_.get_child_by_name(page_id(page_))) {
+    child->show();
+    stack_.set_visible_child(*child);
+  }
+}
+
+void MainWindow::on_size_allocate(Gtk::Allocation& allocation) {
+  Gtk::Window::on_size_allocate(allocation);
+  if (closing_) return;
+  const bool wide = expanded();
+  if (wide != expanded_) refresh();
+}
+
+}  // namespace lsm

@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 LCOS <lcos@lunduke.com>
+
+#include "sampler.hpp"
+
+#include "sample.hpp"
+
+#include <chrono>
+#include <condition_variable>
+
+namespace lsm {
+namespace {
+
+const Iface* find_iface(const std::vector<Iface>& ifaces, const std::string& name) {
+  for (const Iface& iface : ifaces) {
+    if (iface.name == name) return &iface;
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+Sampler::Sampler() = default;
+
+Sampler::~Sampler() { stop(); }
+
+void Sampler::start() {
+  if (thread_.joinable()) return;
+  stop_ = false;
+  thread_ = std::thread([this] { run(); });
+}
+
+void Sampler::stop() {
+  stop_ = true;
+  cv_.notify_all();
+  if (thread_.joinable()) thread_.join();
+}
+
+void Sampler::set_interval_ms(int ms) {
+  if (ms < 200) ms = 200;
+  if (ms > 30000) ms = 30000;
+  interval_ms_ = ms;
+  cv_.notify_all();
+}
+
+Snapshot Sampler::latest() const {
+  std::lock_guard<std::mutex> lock(data_mu_);
+  return latest_;
+}
+
+void Sampler::run() {
+  Snapshot prev;
+  bool have = false;
+  while (!stop_) {
+    const auto started = std::chrono::steady_clock::now();
+    Snapshot snap = sample_once("/proc", "/sys", have ? &prev : nullptr);
+    for (const Iface& iface : snap.ifaces) {
+      if (!baseline_.count(iface.name)) baseline_[iface.name] = {iface.rx_bytes, iface.tx_bytes};
+    }
+    if (const Iface* primary = find_iface(snap.ifaces, snap.primary_iface)) {
+      auto it = baseline_.find(primary->name);
+      if (it != baseline_.end()) {
+        if (primary->rx_bytes >= it->second.first) snap.session_rx = primary->rx_bytes - it->second.first;
+        if (primary->tx_bytes >= it->second.second) snap.session_tx = primary->tx_bytes - it->second.second;
+      }
+    }
+    if (stop_) return;
+    {
+      std::lock_guard<std::mutex> lock(data_mu_);
+      latest_ = snap;
+    }
+    prev = std::move(snap);
+    have = true;
+    if (!stop_) dispatcher_.emit();
+    const int interval = interval_ms_.load();
+    const auto spent = std::chrono::steady_clock::now() - started;
+    auto rest = std::chrono::milliseconds(interval) - spent;
+    if (rest < std::chrono::milliseconds(1)) rest = std::chrono::milliseconds(1);
+    std::unique_lock<std::mutex> lock(wait_mu_);
+    cv_.wait_for(lock, rest, [this] { return stop_.load(); });
+  }
+}
+
+}  // namespace lsm

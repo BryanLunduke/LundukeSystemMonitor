@@ -1,0 +1,22 @@
+Source: lunduke-system-monitor
+Section: utils
+Priority: optional
+Maintainer: LCOS <lcos@lunduke.com>
+Build-Depends: debhelper-compat (= 13),
+               meson (>= 0.56),
+               ninja-build,
+               pkg-config,
+               g++,
+               libgtkmm-3.0-dev (>= 3.24),
+               xvfb
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/BryanLunduke/LundukeSystemMonitor
+
+Package: lunduke-system-monitor
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: system monitor for LCOS
+ Lunduke System Monitor is the default system monitor for LCOS. It shows
+ CPU, memory, network, and processes in a small window, reading /proc and
+ /sys directly. There is no systemd and no network access.
