@@ -148,8 +148,8 @@ bool MemoryPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   if (hist_) {
     // Dashed line is used+cache, which sits above the solid used line. The fill
     // under the solid line is the 0–100% used level.
-    stroke_series(cr, g, hist_->mem_plus, 0, 1, theme::purple, 1.3, true, false, History::cap);
-    stroke_series(cr, g, hist_->mem, 0, 1, theme::magenta, 1.6, false, true, History::cap);
+    stroke_series(cr, g, hist_->mem_plus, 0, 1, theme::purple, 1.3, true, false);
+    stroke_series(cr, g, hist_->mem, 0, 1, theme::magenta, 1.6, false, true);
   }
   if (snap_) {
     const uint64_t avail = snap_->mem_available;

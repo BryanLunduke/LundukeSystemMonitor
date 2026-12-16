@@ -76,7 +76,7 @@ bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     show_text(*this, cr, down, graph.x + graph.w - 130, graph.y + 8, "DejaVu Sans Mono Bold 10", theme::cyan,
               Align::Right);
   }
-  if (hist_) stroke_mirror(cr, g, hist_->rx, hist_->tx, theme::cyan, theme::magenta, History::cap);
+  if (hist_) stroke_mirror(cr, g, hist_->rx, hist_->tx, theme::cyan, theme::magenta);
   if (snap_) {
     const std::string session = "session  ↓ " + format_bytes(static_cast<double>(snap_->session_rx)) +
                                 "   ↑ " + format_bytes(static_cast<double>(snap_->session_tx));

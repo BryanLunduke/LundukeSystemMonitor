@@ -14,6 +14,11 @@
     <binary>lunduke-system-monitor</binary>
   </provides>
   <releases>
+    <release version="0.3.1" date="2026-12-16">
+      <description>
+        <p>History graphs span the full width again, with the newest sample at the right. The selected process keeps its thread count on a narrow window.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-16">
       <description>
         <p>Redraws cache the graph frame. Network history keeps a fixed time axis and no longer pins small rates to the edges. Per-core labels are percentages in core order.</p>

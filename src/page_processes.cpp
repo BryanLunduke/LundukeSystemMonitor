@@ -126,7 +126,8 @@ struct ProcessPage::Impl {
   Gtk::Button tree_btn_{"TREE"};
   Gtk::Button flat_btn_{"FLAT"};
   Gtk::ScrolledWindow scroll_;
-  Gtk::Label selected_label_;
+  Gtk::Label selected_name_;
+  Gtk::Label selected_stats_;
   Gtk::Button end_btn_{"END TASK"};
   Glib::RefPtr<Gtk::Adjustment> adj_;
 
@@ -179,10 +180,15 @@ void ProcessPage::Impl::build() {
   end_btn_.set_relief(Gtk::RELIEF_NONE);
   end_btn_.set_can_default(false);
   end_btn_.get_style_context()->add_class("lsm-end");
-  selected_label_.set_halign(Gtk::ALIGN_START);
-  selected_label_.set_hexpand(true);
-  selected_label_.set_ellipsize(Pango::ELLIPSIZE_END);
-  selected_label_.get_style_context()->add_class("lsm-sel");
+  // The name ellipsizes. The stats do not, so the thread count stays visible
+  // at 480 wide instead of being cut down to a dash.
+  selected_name_.set_halign(Gtk::ALIGN_START);
+  selected_name_.set_hexpand(true);
+  selected_name_.set_ellipsize(Pango::ELLIPSIZE_END);
+  selected_name_.get_style_context()->add_class("lsm-sel");
+  selected_stats_.set_halign(Gtk::ALIGN_END);
+  selected_stats_.set_ellipsize(Pango::ELLIPSIZE_NONE);
+  selected_stats_.get_style_context()->add_class("lsm-sel");
 
   toolbar_.set_margin_top(6);
   toolbar_.set_margin_bottom(4);
@@ -193,6 +199,7 @@ void ProcessPage::Impl::build() {
   toolbar_.pack_start(flat_btn_, Gtk::PACK_SHRINK);
 
   scroll_.set_policy(Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
+  scroll_.set_overlay_scrolling(false);
   scroll_.set_shadow_type(Gtk::SHADOW_NONE);
   scroll_.set_vexpand(true);
   scroll_.get_style_context()->add_class("lsm-scroll");
@@ -203,7 +210,8 @@ void ProcessPage::Impl::build() {
   footer_.set_margin_bottom(6);
   footer_.set_margin_start(8);
   footer_.set_margin_end(8);
-  footer_.pack_start(selected_label_, Gtk::PACK_EXPAND_WIDGET);
+  footer_.pack_start(selected_name_, Gtk::PACK_EXPAND_WIDGET);
+  footer_.pack_start(selected_stats_, Gtk::PACK_SHRINK);
   footer_.pack_start(end_btn_, Gtk::PACK_SHRINK);
 
   box_.pack_start(toolbar_, Gtk::PACK_SHRINK);
@@ -284,12 +292,14 @@ bool ProcessPage::Impl::is_fresh(int pid) const {
 
 void ProcessPage::Impl::update_footer() {
   if (const Proc* proc = selected_proc()) {
-    selected_label_.set_text(proc->name + "    ·    PID " + std::to_string(proc->pid) + "    ·    " +
-                             std::string(1, proc->state) + "    ·    nice " + std::to_string(proc->nice) +
-                             "    ·    " + std::to_string(proc->threads) + " thr");
+    selected_name_.set_text(proc->name);
+    selected_stats_.set_text("PID " + std::to_string(proc->pid) + "  ·  " + std::string(1, proc->state) +
+                             "  ·  nice " + std::to_string(proc->nice) + "  ·  " +
+                             std::to_string(proc->threads) + " thr");
     end_btn_.set_sensitive(true);
   } else {
-    selected_label_.set_text("No process selected");
+    selected_name_.set_text("No process selected");
+    selected_stats_.set_text("");
     end_btn_.set_sensitive(false);
   }
 }

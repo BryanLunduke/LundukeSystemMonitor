@@ -192,7 +192,7 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
 
   std::vector<CpuTimes> cpus;
   if (parse_stat(read_file(join_path(proc_root, "stat"), 1 << 20), cpus)) {
-    if (prev && prev->cpus.size() == cpus.size() && dt > 0) {
+    if (prev && prev->cpus.size() == cpus.size() && sample_gap_ok(dt)) {
       for (std::size_t i = 0; i < cpus.size(); ++i) cpu_delta(cpus[i], prev->cpus[i]);
       snap.has_delta = true;
     }
@@ -263,7 +263,7 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
         iface.signal_dbm = item.second;
       }
     }
-    if (prev && dt > 0) {
+    if (prev && sample_gap_ok(dt)) {
       if (const Iface* old = find_iface(prev->ifaces, iface.name)) {
         if (iface.rx_bytes >= old->rx_bytes) {
           iface.rx_bps = static_cast<double>(iface.rx_bytes - old->rx_bytes) / dt;
@@ -296,7 +296,7 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
   }
 
   parse_diskstats(read_file(join_path(proc_root, "diskstats"), 1 << 16), snap.disks);
-  if (prev && dt > 0) {
+  if (prev && sample_gap_ok(dt)) {
     uint64_t read_sectors = 0;
     uint64_t write_sectors = 0;
     for (const Disk& disk : snap.disks) {
@@ -344,7 +344,7 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
       if (parse_pid_statm(read_file(join_path(pid_dir, "statm"), 256), stm) && page > 0) {
         proc.rss_bytes = stm.resident_pages * static_cast<uint64_t>(page);
       }
-      if (prev && dt > 0 && hz > 0) {
+      if (prev && sample_gap_ok(dt) && hz > 0) {
         if (const Proc* old = find_proc(prev->procs, proc.pid)) {
           proc.cpu = proc_cpu_percent(old->utime + old->stime, proc.utime + proc.stime, dt, hz);
         }

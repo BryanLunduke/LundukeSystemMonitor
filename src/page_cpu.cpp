@@ -37,13 +37,21 @@ void draw_leds(const Cairo::RefPtr<Cairo::Context>& cr, Gtk::Widget& widget, Rec
   const double bar_top = area.y + 4;
   const double bar_h = std::max(8.0, area.h - label_h - 8);
   // Narrow columns of separate lamps. Wide slabs read as one dark block.
-  const double gap = n > 24 ? 3 : 6;
+  // Shrink to the panel. A fixed 8px lamp overflows once there are dozens of cores.
+  double gap = n > 24 ? 2.0 : 6.0;
   double bw = (area.w - gap * (n - 1)) / n;
   const double cap = n > 16 ? 16.0 : 22.0;
   if (bw > cap) bw = cap;
-  if (bw < 8) bw = 8;
+  if (bw < 3.0) {
+    gap = 1.0;
+    bw = (area.w - gap * (n - 1)) / n;
+  }
+  if (bw < 2.0) bw = 2.0;
   const double total = bw * n + gap * (n - 1);
   double x = area.x + std::max(0.0, (area.w - total) / 2.0);
+  cr->save();
+  cr->rectangle(area.x, area.y, area.w, area.h);
+  cr->clip();
   const int segs = 8;
   const double seg_gap = 3.0;
   double seg_h = (bar_h - seg_gap * (segs - 1)) / segs;
@@ -86,6 +94,7 @@ void draw_leds(const Cairo::RefPtr<Cairo::Context>& cr, Gtk::Widget& widget, Rec
     }
     x += bw + gap;
   }
+  cr->restore();
 }
 
 }  // namespace
@@ -163,8 +172,8 @@ bool CpuPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
             Align::Right);
 
   if (hist_) {
-    stroke_series(cr, g, hist_->cpu, 0, 1, theme::green, 1.6, false, true, History::cap);
-    stroke_series(cr, g, hist_->kernel, 0, 1, theme::kernel, 1.2, false, false, History::cap);
+    stroke_series(cr, g, hist_->cpu, 0, 1, theme::green, 1.6, false, true);
+    stroke_series(cr, g, hist_->kernel, 0, 1, theme::kernel, 1.2, false, false);
   }
   if (snap_) {
     std::string foot;
