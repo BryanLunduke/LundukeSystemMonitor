@@ -439,13 +439,16 @@ bool ProcessPage::Impl::List::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   if (!host_->snap_) return false;
   const Columns c = make_columns(W, host_->expanded_);
   double top = 0;
-  double page = H;
+  double view = H;
   if (host_->adj_) {
     top = host_->adj_->get_value();
-    page = std::max(page, host_->adj_->get_page_size());
+    // The drawing area is as tall as every row. The adjustment page is only
+    // the viewport, so a long list must not repaint rows that are off screen.
+    const double span = host_->adj_->get_page_size();
+    if (span > 1.0) view = span;
   }
   int i0 = static_cast<int>(top / kRowH) - 1;
-  int i1 = static_cast<int>((top + page) / kRowH) + 2;
+  int i1 = static_cast<int>((top + view) / kRowH) + 2;
   if (i0 < 0) i0 = 0;
   if (i1 > static_cast<int>(host_->rows_.size())) i1 = static_cast<int>(host_->rows_.size());
   if (host_->rows_.empty()) {
