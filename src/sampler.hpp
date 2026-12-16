@@ -26,6 +26,7 @@ class Sampler {
   void start();
   void stop();
   void set_interval_ms(int ms);
+  void set_paused(bool paused);
   Snapshot latest() const;
   Glib::Dispatcher& dispatcher() { return dispatcher_; }
 
@@ -38,6 +39,7 @@ class Sampler {
   Snapshot latest_;
   std::atomic<int> interval_ms_{1000};
   std::atomic<bool> stop_{false};
+  std::atomic<bool> paused_{false};
   std::thread thread_;
   Glib::Dispatcher dispatcher_;
   std::unordered_map<std::string, std::pair<uint64_t, uint64_t>> baseline_;

@@ -58,6 +58,7 @@ bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   if (g.h < 8) g.h = 8;
   draw_grid(cr, g, theme::cyan);
   if (hist_) stroke_mirror(cr, g, hist_->rx, hist_->tx, theme::cyan, theme::magenta);
+  draw_sweep(cr, g, sweep(), theme::cyan);
   triangle(cr, graph.x + 12, graph.y + graph.h - 16, true, theme::cyan);
   show_text(*this, cr, "receive", graph.x + 24, graph.y + graph.h - 18, "DejaVu Sans 8", theme::cyan);
   triangle(cr, graph.x + 84, graph.y + graph.h - 16, false, theme::magenta);
@@ -78,7 +79,14 @@ bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
       for (const Iface& iface : snap_->ifaces) {
         if (iface.name == "lo") continue;
         if (y > ifaces.y + ifaces.h - 16) break;
-        cr->arc(ifaces.x + 16, y + 6, 3.2, 0, 6.3);
+        const bool busy = iface.up && (iface.rx_bps + iface.tx_bps) > 512.0;
+        const double radius = busy ? 4.2 : 3.2;
+        if (busy) {
+          cr->arc(ifaces.x + 16, y + 6, radius + 3.0, 0, 6.3);
+          cr->set_source_rgba(theme::green.r, theme::green.g, theme::green.b, 0.28);
+          cr->fill();
+        }
+        cr->arc(ifaces.x + 16, y + 6, radius, 0, 6.3);
         if (iface.up) cr->set_source_rgb(theme::green.r, theme::green.g, theme::green.b);
         else cr->set_source_rgb(theme::muted.r, theme::muted.g, theme::muted.b);
         cr->fill();

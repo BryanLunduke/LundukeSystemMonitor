@@ -1,3 +1,12 @@
+lunduke-system-monitor (0.2.0-1) unstable; urgency=medium
+
+  * Graphs ease in with a sweep and a fill on the 0–100% scale, and the
+    per-core meters are separate lamps instead of solid blocks.
+  * Pause updates, save a text snapshot, and show nice, state, and thread
+    count for the selected process. New processes are tinted briefly.
+
+ -- LCOS <lcos@lunduke.com>  Wed, 16 Dec 2026 09:30:00 +0000
+
 lunduke-system-monitor (0.1.0-1) unstable; urgency=medium
 
   * Initial release of Lunduke System Monitor for LCOS.

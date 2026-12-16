@@ -116,17 +116,24 @@ bool MemoryPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     const std::string total_s = "/  " + format_gb1(static_cast<double>(snap_->mem_total));
     const std::string used_s = format_gb1(static_cast<double>(used));
     const double right = graph.x + graph.w - 10;
+    const bool mem_hot = snap_->mem_total > 0 && used * 100 >= snap_->mem_total * 90;
+    const Rgb used_color =
+        mem_hot ? mix_rgb(theme::magenta, theme::amber, 0.35 + 0.65 * alert_) : theme::magenta;
     const int total_w =
         show_text(*this, cr, total_s, right, graph.y + 12, "DejaVu Sans Mono 10", theme::magenta, Align::Right);
-    show_text(*this, cr, used_s, right - total_w - 8, graph.y + 4, "DejaVu Sans Mono Bold 16", theme::magenta,
+    show_text(*this, cr, used_s, right - total_w - 8, graph.y + 4, "DejaVu Sans Mono Bold 16", used_color,
               Align::Right);
   }
   Rect g{graph.x + 8, graph.y + 30, graph.w - 16, graph.h - 52};
   if (g.h < 8) g.h = 8;
   draw_grid(cr, g, theme::magenta);
   if (hist_) {
-    stroke_series(cr, g, hist_->mem_plus, 0, 1, theme::purple, 1.3, true);
-    stroke_series(cr, g, hist_->mem, 0, 1, theme::magenta, 1.6, false);
+    // Dashed line is used+cache, which sits above the solid used line. The fill
+    // under the solid line is the 0–100% used level (about 70% when the
+    // headline says 70%).
+    stroke_series(cr, g, hist_->mem_plus, 0, 1, theme::purple, 1.3, true, false);
+    stroke_series(cr, g, hist_->mem, 0, 1, theme::magenta, 1.6, false, true);
+    draw_sweep(cr, g, sweep(), theme::magenta);
   }
   if (snap_) {
     const uint64_t avail = snap_->mem_available;

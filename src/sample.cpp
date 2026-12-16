@@ -314,6 +314,9 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
       proc.ppid = st.ppid;
       proc.comm = st.comm;
       proc.name = display_name(st.comm, cmdline);
+      proc.cmdline = cmdline;
+      while (!proc.cmdline.empty() && proc.cmdline.back() == ' ') proc.cmdline.pop_back();
+      if (proc.cmdline.size() > 180) proc.cmdline.resize(180);
       proc.state = st.state;
       proc.nice = st.nice;
       proc.threads = st.threads;
