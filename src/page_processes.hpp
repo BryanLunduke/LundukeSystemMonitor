@@ -18,6 +18,9 @@ class ProcessPage : public Gtk::EventBox {
   ~ProcessPage() override;
 
   void set_snapshot(const Snapshot* snap, bool expanded);
+  // Drop rows that belonged to a lighter sample, so a page switch cannot
+  // show another process's command line or a zeroed memory figure.
+  void clear_for_sample();
   void set_expanded(bool expanded);
   void note_processes(const Snapshot* snap);
   const Proc* selected() const;

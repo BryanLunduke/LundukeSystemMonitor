@@ -80,6 +80,7 @@ class MainWindow : public Gtk::Window {
   void kick_ease();
   void sync_pulse();
   void apply_detail();
+  void ingest(Snapshot snap, bool draw);
   void drop_page_chrome(Page page);
   bool surface_visible() const;
 

@@ -564,6 +564,16 @@ void ProcessPage::on_map() {
   if (!impl_->filter_.has_focus()) impl_->list_.grab_focus();
 }
 
+void ProcessPage::clear_for_sample() {
+  impl_->snap_ = nullptr;
+  impl_->rows_.clear();
+  impl_->selected_pid_ = 0;
+  impl_->dirty_ = false;
+  impl_->update_footer();
+  impl_->list_.set_size_request(-1, 20);
+  impl_->list_.queue_draw();
+}
+
 void ProcessPage::set_snapshot(const Snapshot* snap, bool expanded) {
   impl_->snap_ = snap;
   impl_->expanded_ = expanded;

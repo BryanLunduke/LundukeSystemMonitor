@@ -48,14 +48,20 @@ void Sampler::set_paused(bool paused) {
   cv_.notify_all();
 }
 
-void Sampler::set_detail(int detail) {
+bool Sampler::set_detail(int detail) {
   if (detail < 0) detail = 0;
   if (detail > 2) detail = 2;
   const int previous = detail_.exchange(detail);
-  if (previous != detail) {
-    kick_.fetch_add(1);
-    cv_.notify_all();
-  }
+  if (previous == detail) return false;
+  const bool increasing = detail > previous;
+  const int token = kick_.fetch_add(1) + 1;
+  cv_.notify_all();
+  if (!increasing || !thread_.joinable()) return false;
+  std::unique_lock<std::mutex> lock(wait_mu_);
+  cv_done_.wait_for(lock, std::chrono::milliseconds(500), [this, token] {
+    return stop_.load() || done_kick_ >= token;
+  });
+  return done_kick_ >= token;
 }
 
 Snapshot Sampler::latest() const {
@@ -74,6 +80,7 @@ void Sampler::run() {
     }
     const auto started = std::chrono::steady_clock::now();
     SampleOptions opt;
+    const int my_kick = kick_.load();
     const int detail = detail_.load();
     opt.processes = detail >= 2 ? ProcessDetail::Full : detail == 1 ? ProcessDetail::Resident
                                                                      : ProcessDetail::Counts;
@@ -99,6 +106,11 @@ void Sampler::run() {
       std::lock_guard<std::mutex> lock(data_mu_);
       latest_ = snap;
     }
+    {
+      std::lock_guard<std::mutex> lock(wait_mu_);
+      done_kick_ = my_kick;
+    }
+    cv_done_.notify_all();
     prev = std::move(snap);
     have = true;
     if (!stop_) dispatcher_.emit();

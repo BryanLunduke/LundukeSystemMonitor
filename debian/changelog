@@ -1,3 +1,12 @@
+lunduke-system-monitor (0.3.3-1) unstable; urgency=medium
+
+  * A page opened after a lighter sample waits for fresh data, so command
+    lines and memory figures are not carried over from the wrong scan.
+  * A process that execs picks up its new command line. A new interface is
+    read immediately. Startup no longer races the first sample.
+
+ -- LCOS <lcos@lunduke.com>  Wed, 16 Dec 2026 10:40:00 +0000
+
 lunduke-system-monitor (0.3.2-1) unstable; urgency=medium
 
   * Sample only what the visible page needs. Overview no longer reads every
