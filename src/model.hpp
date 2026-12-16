@@ -152,6 +152,9 @@ struct Snapshot {
   uint64_t session_tx = 0;
 
   std::vector<Disk> disks;
+  // Monotonic time of the diskstats read these counters came from.
+  // Fast samples copy the counters forward, so this stays at the last read.
+  double disks_when = 0;
   double disk_read_bps = 0;
   double disk_write_bps = 0;
 

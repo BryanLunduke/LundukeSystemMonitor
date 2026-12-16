@@ -4,7 +4,7 @@ The default system monitor for LCOS. It is a GTK 3 application with a
 classic menu bar and a small dark window: Overview, CPU, Memory, Network,
 and Processes.
 
-Version 0.3.12. License: GPL-3.0-or-later.
+Version 0.3.13. License: GPL-3.0-or-later.
 
 ## What it shows
 
@@ -64,4 +64,4 @@ The binary is `build/lunduke-system-monitor`.
 ./packaging/build-deb.sh
 ```
 
-That produces `lunduke-system-monitor_0.3.12-1_amd64.deb`.
+That produces `lunduke-system-monitor_0.3.13-1_amd64.deb`.

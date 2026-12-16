@@ -16,6 +16,7 @@
 #include <ctime>
 #include <fstream>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace lsm {
@@ -52,6 +53,26 @@ std::string join_path(const std::string& a, const std::string& b) {
   if (a.empty() || a == "/") return "/" + b;
   if (a.back() == '/') return a + b;
   return a + "/" + b;
+}
+
+// Whole disks are directories of /sys/block. Partitions live under those
+// directories, so adding them on top of the disk would count the same bytes twice.
+std::unordered_set<std::string> whole_disks(const std::string& sys_root) {
+  std::unordered_set<std::string> names;
+  DIR* dir = opendir(join_path(sys_root, "block").c_str());
+  if (!dir) return names;
+  while (dirent* de = readdir(dir)) {
+    if (de->d_name[0] == '.') continue;
+    names.insert(de->d_name);
+  }
+  closedir(dir);
+  return names;
+}
+
+bool disk_counts(const std::string& name, const std::unordered_set<std::string>& whole) {
+  if (name.compare(0, 4, "loop") == 0) return false;
+  if (!whole.empty() && !whole.count(name)) return false;
+  return true;
 }
 
 bool all_digits(const char* s) {
@@ -323,11 +344,17 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
 
   if (slow) {
     parse_diskstats(read_file(join_path(proc_root, "diskstats"), 1 << 16), snap.disks);
-    if (prev && sample_gap_ok(dt)) {
+    snap.disks_when = snap.when;
+    // The counters above are compared with the previous diskstats read, which
+    // the fast samples copy forward. That span is several CPU intervals, so
+    // dividing by the last sample gap makes the rate several times too high.
+    const double disk_dt = prev ? snap.when - prev->disks_when : 0;
+    if (prev && prev->disks_when > 0 && sample_gap_ok(disk_dt)) {
+      const std::unordered_set<std::string> whole = whole_disks(sys_root);
       uint64_t read_sectors = 0;
       uint64_t write_sectors = 0;
       for (const Disk& disk : snap.disks) {
-        if (disk.name.find("loop") == 0) continue;
+        if (!disk_counts(disk.name, whole)) continue;
         const Disk* old = find_disk(prev->disks, disk.name);
         if (!old) continue;
         if (disk.sectors_read >= old->sectors_read) read_sectors += disk.sectors_read - old->sectors_read;
@@ -335,12 +362,13 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
           write_sectors += disk.sectors_written - old->sectors_written;
         }
       }
-      snap.disk_read_bps = static_cast<double>(read_sectors) * 512.0 / dt;
-      snap.disk_write_bps = static_cast<double>(write_sectors) * 512.0 / dt;
+      snap.disk_read_bps = static_cast<double>(read_sectors) * 512.0 / disk_dt;
+      snap.disk_write_bps = static_cast<double>(write_sectors) * 512.0 / disk_dt;
     }
     snap.temp_c = read_temp(sys_root);
   } else {
     snap.disks = prev->disks;
+    snap.disks_when = prev->disks_when;
     snap.disk_read_bps = prev->disk_read_bps;
     snap.disk_write_bps = prev->disk_write_bps;
     snap.temp_c = prev->temp_c;

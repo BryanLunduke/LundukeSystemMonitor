@@ -3,6 +3,6 @@
 
 #pragma once
 
-#define LSM_VERSION "0.3.12"
+#define LSM_VERSION "0.3.13"
 #define LSM_APP_ID "org.lunduke.SystemMonitor"
 #define LSM_APP_NAME "Lunduke System Monitor"
