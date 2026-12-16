@@ -202,6 +202,11 @@ int main() {
   CHECK(lsm::format_rate(0) == "0 KB/s");
   CHECK(lsm::format_count(1108) == "1,108");
   CHECK(lsm::format_count(241) == "241");
+  CHECK(std::fabs(lsm::unit_scale(0.7, 0, 1) - 0.7) < 1e-9);
+  CHECK(lsm::unit_scale(0, 0, 1) == 0);
+  CHECK(lsm::unit_scale(1, 0, 1) == 1);
+  CHECK(lsm::unit_scale(2, 0, 1) == 1);
+  CHECK(lsm::unit_scale(-0.2, 0, 1) == 0);
   CHECK(lsm::format_percent_int(24.2) == "24%");
   CHECK(lsm::format_cpu_cell(14.62) == "14.6");
   CHECK(lsm::format_freq(3800) == "3.8 GHz");

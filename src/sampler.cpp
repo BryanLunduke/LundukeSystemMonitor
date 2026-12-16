@@ -43,6 +43,11 @@ void Sampler::set_interval_ms(int ms) {
   cv_.notify_all();
 }
 
+void Sampler::set_paused(bool paused) {
+  paused_ = paused;
+  cv_.notify_all();
+}
+
 Snapshot Sampler::latest() const {
   std::lock_guard<std::mutex> lock(data_mu_);
   return latest_;
@@ -52,6 +57,11 @@ void Sampler::run() {
   Snapshot prev;
   bool have = false;
   while (!stop_) {
+    if (paused_) {
+      std::unique_lock<std::mutex> lock(wait_mu_);
+      cv_.wait(lock, [this] { return stop_.load() || !paused_.load(); });
+      continue;
+    }
     const auto started = std::chrono::steady_clock::now();
     Snapshot snap = sample_once("/proc", "/sys", have ? &prev : nullptr);
     for (const Iface& iface : snap.ifaces) {

@@ -166,7 +166,8 @@ std::string summary_text(const Snapshot& snap, Page page, const Proc* selected) 
   if (selected) {
     out << "Selected: " << selected->name << "  PID " << selected->pid << "  CPU "
         << format_cpu_cell(selected->cpu) << "  Mem " << format_bytes(static_cast<double>(selected->rss_bytes))
-        << "\n";
+        << "  nice " << selected->nice << "  threads " << selected->threads << "\n";
+    if (!selected->cmdline.empty()) out << "Command: " << selected->cmdline << "\n";
   }
   return out.str();
 }

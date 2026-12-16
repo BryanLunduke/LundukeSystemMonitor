@@ -3,6 +3,8 @@
 
 #include "draw.hpp"
 
+#include "format.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -26,27 +28,30 @@ void rounded(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, double rad) {
   cr->close_path();
 }
 
+// Keep 0% and 100% off the clip edge so a quiet line is not swallowed by the border.
+constexpr double kPlotInset = 3.0;
+
+double series_y(Rect rect, double t, bool from_center, bool downward) {
+  if (from_center) {
+    const double mid = rect.y + rect.h / 2.0;
+    const double reach = std::max(1.0, rect.h / 2.0 - kPlotInset);
+    return downward ? mid + t * reach : mid - t * reach;
+  }
+  const double inner = std::max(1.0, rect.h - 2.0 * kPlotInset);
+  return rect.y + rect.h - kPlotInset - t * inner;
+}
+
 void build_series(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
                   const std::vector<double>& values, double ymin, double ymax, bool from_center,
                   bool downward) {
   if (values.empty() || rect.w < 2 || rect.h < 2) return;
-  const double span = ymax - ymin;
-  const double safe = span == 0 ? 1 : span;
   const std::size_t n = values.size();
   auto x_of = [&](std::size_t i) {
     if (n == 1) return rect.x;
     return rect.x + rect.w * static_cast<double>(i) / static_cast<double>(n - 1);
   };
   auto y_of = [&](double v) {
-    double t = (v - ymin) / safe;
-    if (t < 0) t = 0;
-    if (t > 1) t = 1;
-    if (from_center) {
-      const double mid = rect.y + rect.h / 2.0;
-      const double reach = rect.h / 2.0 - 2.0;
-      return downward ? mid + t * reach : mid - t * reach;
-    }
-    return rect.y + rect.h - t * rect.h;
+    return series_y(rect, unit_scale(v, ymin, ymax), from_center, downward);
   };
   if (n == 1) {
     const double y = y_of(values[0]);
@@ -60,18 +65,28 @@ void build_series(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
 
 void glow_stroke(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, const std::vector<double>& values,
                  double ymin, double ymax, Rgb color, double width, bool dashed, bool from_center,
-                 bool downward) {
+                 bool downward, bool fill) {
   if (values.empty()) return;
   cr->save();
   cr->rectangle(rect.x, rect.y, rect.w, rect.h);
   cr->clip();
+  cr->set_line_join(Cairo::LINE_JOIN_ROUND);
+  cr->set_line_cap(Cairo::LINE_CAP_ROUND);
+  auto path = [&]() { build_series(cr, rect, values, ymin, ymax, from_center, downward); };
+  if (fill && !from_center) {
+    path();
+    const double x1 = rect.x + rect.w;
+    const double base = series_y(rect, 0, false, false);
+    cr->line_to(x1, base);
+    cr->line_to(rect.x, base);
+    cr->close_path();
+    cr->set_source_rgba(color.r, color.g, color.b, 0.14);
+    cr->fill();
+  }
   if (dashed) {
     std::vector<double> dashes = {4.0, 3.0};
     cr->set_dash(dashes, 0);
   }
-  cr->set_line_join(Cairo::LINE_JOIN_ROUND);
-  cr->set_line_cap(Cairo::LINE_CAP_ROUND);
-  auto path = [&]() { build_series(cr, rect, values, ymin, ymax, from_center, downward); };
   path();
   cr->set_line_width(width + 4.0);
   cr->set_source_rgba(color.r, color.g, color.b, 0.16);
@@ -84,6 +99,15 @@ void glow_stroke(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, const std::
   cr->set_line_width(width);
   cr->set_source_rgb(color.r, color.g, color.b);
   cr->stroke();
+  if (!dashed) {
+    const double t = unit_scale(values.back(), ymin, ymax);
+    const double x = rect.x + rect.w - 1.5;
+    const double y = series_y(rect, t, from_center, downward);
+    cr->set_dash(std::vector<double>(), 0);
+    cr->arc(x, y, 2.4, 0, 2 * kPi);
+    cr->set_source_rgba(color.r, color.g, color.b, 0.95);
+    cr->fill();
+  }
   cr->restore();
 }
 
@@ -131,8 +155,8 @@ void draw_grid(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, Rgb accent) {
 
 void stroke_series(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
                    const std::vector<double>& values, double ymin, double ymax, Rgb color,
-                   double width, bool dashed) {
-  glow_stroke(cr, rect, values, ymin, ymax, color, width, dashed, false, false);
+                   double width, bool dashed, bool fill) {
+  glow_stroke(cr, rect, values, ymin, ymax, color, width, dashed, false, false, fill);
 }
 
 void stroke_mirror(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
@@ -152,8 +176,22 @@ void stroke_mirror(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
   cr->line_to(rect.x + rect.w, mid);
   cr->stroke();
   cr->restore();
-  glow_stroke(cr, rect, above, 0, peak, above_color, 1.4, false, true, false);
-  glow_stroke(cr, rect, below, 0, peak, below_color, 1.3, false, true, true);
+  glow_stroke(cr, rect, above, 0, peak, above_color, 1.4, false, true, false, false);
+  glow_stroke(cr, rect, below, 0, peak, below_color, 1.3, false, true, true, false);
+}
+
+void draw_sweep(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, double sweep, Rgb color) {
+  if (rect.empty() || sweep < 0 || sweep >= 1) return;
+  cr->save();
+  cr->rectangle(rect.x, rect.y, rect.w, rect.h);
+  cr->clip();
+  const double x = std::floor(rect.x + rect.w * sweep) + 0.5;
+  cr->set_source_rgba(color.r, color.g, color.b, 0.22);
+  cr->set_line_width(7);
+  cr->move_to(x, rect.y);
+  cr->line_to(x, rect.y + rect.h);
+  cr->stroke();
+  cr->restore();
 }
 
 int show_text(Gtk::Widget& widget, const Cairo::RefPtr<Cairo::Context>& cr, const std::string& text,

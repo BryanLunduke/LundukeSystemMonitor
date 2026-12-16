@@ -19,6 +19,7 @@ class ProcessPage : public Gtk::EventBox {
 
   void set_snapshot(const Snapshot* snap, bool expanded);
   void set_expanded(bool expanded);
+  void note_processes(const Snapshot* snap);
   const Proc* selected() const;
   bool tree() const;
   SortKey sort_key() const;

@@ -71,11 +71,14 @@ class MainWindow : public Gtk::Window {
   void push_history();
   void on_sample();
   void copy_summary();
+  void save_snapshot();
   void end_selected(int sig);
   void renice_selected(int nice_value);
   void save_process_prefs();
   void show_about();
   void notify(const std::string& text);
+  void kick_ease();
+  void sync_pulse();
 
   bool on_delete_event(GdkEventAny* event) override;
   bool on_configure_event(GdkEventConfigure* event) override;
@@ -87,14 +90,20 @@ class MainWindow : public Gtk::Window {
   Sampler sampler_;
   Snapshot snap_;
   History hist_;
+  History view_;
   Page page_ = Page::Overview;
   bool expanded_ = false;
   bool closing_ = false;
+  bool paused_ = false;
   bool block_menu_ = false;
   bool self_test_ = false;
+  double pulse_ = 0;
+  double pulse_phase_ = 0;
   std::string notice_;
   gint64 notice_until_ = 0;
   sigc::connection size_save_;
+  sigc::connection ease_conn_;
+  sigc::connection pulse_conn_;
 
   Glib::RefPtr<Gtk::AccelGroup> accel_;
   Gtk::RadioMenuItem::Group page_group_;
@@ -104,6 +113,7 @@ class MainWindow : public Gtk::Window {
   Gtk::CheckMenuItem* always_item_ = nullptr;
   Gtk::CheckMenuItem* compact_item_ = nullptr;
   Gtk::CheckMenuItem* confirm_item_ = nullptr;
+  Gtk::CheckMenuItem* pause_item_ = nullptr;
   int interval_values_[4] = {500, 1000, 2000, 5000};
 
   Gtk::Box root_{Gtk::ORIENTATION_VERTICAL, 0};

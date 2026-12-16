@@ -50,12 +50,21 @@ inline const Rgb red = Rgb::hex(0xff4458);
 void paint_bg(const Cairo::RefPtr<Cairo::Context>& cr, double w, double h);
 void draw_panel(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, Rgb accent);
 void draw_grid(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, Rgb accent);
+inline Rgb mix_rgb(Rgb a, Rgb b, double t) {
+  if (t < 0) t = 0;
+  if (t > 1) t = 1;
+  return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
+}
+
+// fill draws a translucent area down to the baseline so the level is obvious.
+// A bright dot marks the newest sample.
 void stroke_series(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
                    const std::vector<double>& values, double ymin, double ymax, Rgb color,
-                   double width, bool dashed);
+                   double width, bool dashed, bool fill = false);
 void stroke_mirror(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
                    const std::vector<double>& above, const std::vector<double>& below, Rgb above_color,
                    Rgb below_color);
+void draw_sweep(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, double sweep, Rgb color);
 
 int show_text(Gtk::Widget& widget, const Cairo::RefPtr<Cairo::Context>& cr, const std::string& text,
               double x, double y, const std::string& font, Rgb color, Align align = Align::Left,

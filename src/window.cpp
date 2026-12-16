@@ -15,12 +15,15 @@
 #include <gtkmm/accelgroup.h>
 #include <gtkmm/clipboard.h>
 #include <gtkmm/editable.h>
+#include <gtkmm/filechooserdialog.h>
 #include <gtkmm/menu.h>
 #include <gtkmm/menuitem.h>
 #include <gtkmm/messagedialog.h>
 #include <gtkmm/separatormenuitem.h>
 
 #include <algorithm>
+#include <cmath>
+#include <fstream>
 #include <iostream>
 
 namespace lsm {
@@ -199,6 +202,9 @@ void MainWindow::build_menu() {
   auto* file_menu = Gtk::manage(new Gtk::Menu());
   auto* file = Gtk::manage(new Gtk::MenuItem("_File", true));
   file->set_submenu(*file_menu);
+  auto* save = item(file_menu, "_Save Snapshot...");
+  save->signal_activate().connect([this] { save_snapshot(); });
+  file_menu->append(*Gtk::manage(new Gtk::SeparatorMenuItem()));
   auto* quit = item(file_menu, "_Quit");
   quit->add_accelerator("activate", accel_, GDK_KEY_q, Gdk::CONTROL_MASK, Gtk::ACCEL_VISIBLE);
   quit->signal_activate().connect([this] { close(); });
@@ -257,6 +263,20 @@ void MainWindow::build_menu() {
     if (block_menu_) return;
     settings_.compact = compact_item_->get_active();
     settings_.save();
+    refresh();
+  });
+  pause_item_ = Gtk::manage(new Gtk::CheckMenuItem("Pause _Updates", true));
+  pause_item_->add_accelerator("activate", accel_, GDK_KEY_p, Gdk::CONTROL_MASK, Gtk::ACCEL_VISIBLE);
+  view_menu->append(*pause_item_);
+  pause_item_->signal_toggled().connect([this] {
+    if (block_menu_) return;
+    paused_ = pause_item_->get_active();
+    sampler_.set_paused(paused_);
+    if (paused_) {
+      if (ease_conn_.connected()) ease_conn_.disconnect();
+      if (pulse_conn_.connected()) pulse_conn_.disconnect();
+      pulse_ = 0;
+    }
     refresh();
   });
   menubar_.append(*view);
@@ -372,10 +392,10 @@ void MainWindow::push_history() {
 void MainWindow::refresh() {
   const bool wide = expanded();
   expanded_ = wide;
-  overview_.set_data(&snap_, &hist_, wide);
-  cpu_.set_data(&snap_, &hist_, wide);
-  memory_.set_data(&snap_, &hist_, wide);
-  network_.set_data(&snap_, &hist_, wide);
+  overview_.set_data(&snap_, &view_, wide, pulse_);
+  cpu_.set_data(&snap_, &view_, wide, pulse_);
+  memory_.set_data(&snap_, &view_, wide, pulse_);
+  network_.set_data(&snap_, &view_, wide, pulse_);
   if (page_ == Page::Processes) processes_.set_snapshot(&snap_, wide);
   else processes_.set_expanded(wide);
   switch (page_) {
@@ -387,15 +407,78 @@ void MainWindow::refresh() {
   }
   std::string notice = notice_;
   if (!notice.empty() && g_get_monotonic_time() > notice_until_) notice.clear();
+  if (paused_ && notice.empty()) notice = "paused";
   status_.set_state(&snap_, wide, notice);
   status_.queue_draw();
 }
 
+void MainWindow::kick_ease() {
+  if (ease_conn_.connected() || paused_ || closing_) return;
+  ease_conn_ = Glib::signal_timeout().connect(
+      [this] {
+        if (closing_ || paused_) return false;
+        const bool sweep = overview_.advance_sweep() || cpu_.advance_sweep() || memory_.advance_sweep() ||
+                           network_.advance_sweep();
+        const bool cores = cpu_.ease_cores();
+        if (sweep || cores) refresh();
+        return sweep || cores;
+      },
+      40);
+}
+
+void MainWindow::sync_pulse() {
+  const bool mem_hot = snap_.mem_total > 0 && snap_.mem_available <= snap_.mem_total &&
+                       (snap_.mem_total - snap_.mem_available) * 10 >= snap_.mem_total * 9;
+  const bool hot = snap_.cpu_busy >= 90.0 || mem_hot;
+  if (!hot || paused_) {
+    if (pulse_conn_.connected()) pulse_conn_.disconnect();
+    pulse_ = 0;
+    return;
+  }
+  if (pulse_conn_.connected()) return;
+  pulse_conn_ = Glib::signal_timeout().connect(
+      [this] {
+        if (closing_ || paused_) return false;
+        pulse_phase_ += 0.45;
+        pulse_ = 0.5 + 0.5 * std::sin(pulse_phase_);
+        refresh();
+        const bool mem_still = snap_.mem_total > 0 && snap_.mem_available <= snap_.mem_total &&
+                               (snap_.mem_total - snap_.mem_available) * 10 >= snap_.mem_total * 9;
+        return snap_.cpu_busy >= 90.0 || mem_still;
+      },
+      90);
+}
+
 void MainWindow::on_sample() {
-  if (closing_) return;
+  if (closing_ || paused_) return;
   snap_ = sampler_.latest();
   push_history();
+  view_ = hist_;
+  processes_.note_processes(&snap_);
+  overview_.arm_sweep();
+  cpu_.arm_sweep();
+  memory_.arm_sweep();
+  network_.arm_sweep();
+  sync_pulse();
+  kick_ease();
   refresh();
+}
+
+void MainWindow::save_snapshot() {
+  Gtk::FileChooserDialog dialog(*this, "Save snapshot", Gtk::FILE_CHOOSER_ACTION_SAVE);
+  dialog.set_transient_for(*this);
+  dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+  dialog.add_button("_Save", Gtk::RESPONSE_ACCEPT);
+  dialog.set_current_name("system-monitor.txt");
+  if (dialog.run() != Gtk::RESPONSE_ACCEPT) return;
+  std::ofstream out(dialog.get_filename());
+  if (!out) {
+    notify("Could not save the snapshot");
+    return;
+  }
+  const Proc* selected = page_ == Page::Processes ? processes_.selected() : nullptr;
+  out << summary_text(snap_, page_, selected);
+  notify("Saved snapshot");
 }
 
 void MainWindow::copy_summary() {

@@ -4,7 +4,7 @@ The default system monitor for LCOS. It is a GTK 3 application with a
 classic menu bar and a small dark window: Overview, CPU, Memory, Network,
 and Processes.
 
-Version 0.1.0. License: GPL-3.0-or-later.
+Version 0.2.0. License: GPL-3.0-or-later.
 
 ## What it shows
 
@@ -23,6 +23,13 @@ Version 0.1.0. License: GPL-3.0-or-later.
 * The default window is 480 by 400. At about 800 wide the extra columns
   and side panels appear. The size and the last page are saved in
   `~/.config/lunduke-system-monitor/settings.ini`.
+
+View > Pause Updates (Ctrl+P) freezes the display. File > Save Snapshot writes
+the current readings to a text file. A new sample draws a short sweep across
+the graphs, and the area under a CPU or memory line shows its level on a
+0–100% scale. Per-core meters are separate lamps. A process that just
+appeared is tinted for a few seconds, and the selection line shows its
+state, nice value, and thread count.
 
 End Task sends SIGTERM to a process you own. Kill sends SIGKILL. Priority
 is setpriority. Confirmation is on by default and can be turned off from
@@ -55,4 +62,4 @@ The binary is `build/lunduke-system-monitor`.
 ./packaging/build-deb.sh
 ```
 
-That produces `lunduke-system-monitor_0.1.0-1_amd64.deb`.
+That produces `lunduke-system-monitor_0.2.0-1_amd64.deb`.

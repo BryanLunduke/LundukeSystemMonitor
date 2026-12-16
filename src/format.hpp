@@ -23,4 +23,15 @@ std::string format_freq(double mhz);
 std::string format_speed(int mbps);
 std::string summary_text(const Snapshot& snap, Page page, const Proc* selected);
 
+// 0 at lo, 1 at hi. History graphs use this with lo=0 and hi=1, so 70% memory
+// is 70% of the way up the plot, not pinned to either edge.
+inline double unit_scale(double v, double lo, double hi) {
+  const double span = hi - lo;
+  if (!(span > 0)) return 0;
+  double t = (v - lo) / span;
+  if (t < 0) t = 0;
+  if (t > 1) t = 1;
+  return t;
+}
+
 }  // namespace lsm

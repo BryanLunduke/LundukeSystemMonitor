@@ -42,14 +42,17 @@ bool OverviewPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     }
     show_text(*this, cr, sub, cpu_r.x + 10, cpu_r.y + 22, "DejaVu Sans 8", theme::muted);
   }
+  const bool cpu_hot = snap_ && snap_->cpu_busy >= 90.0;
+  const Rgb cpu_color = cpu_hot ? mix_rgb(theme::green, theme::amber, 0.35 + 0.65 * alert_) : theme::green;
   const std::string cpu_pct =
       snap_ && snap_->has_delta ? format_percent_int(snap_->cpu_busy) : "—";
-  show_text(*this, cr, cpu_pct, cpu_r.x + cpu_r.w - 10, cpu_r.y + 4, hero, theme::green, Align::Right);
+  show_text(*this, cr, cpu_pct, cpu_r.x + cpu_r.w - 10, cpu_r.y + 4, hero, cpu_color, Align::Right);
   {
     const double top = wide ? 40 : 24;
     Rect g = graph_rect(cpu_r, top);
     draw_grid(cr, g, theme::green);
-    if (hist_) stroke_series(cr, g, hist_->cpu, 0, 1, theme::green, 1.6, false);
+    if (hist_) stroke_series(cr, g, hist_->cpu, 0, 1, cpu_color, 1.6, false, true);
+    draw_sweep(cr, g, sweep(), theme::green);
   }
 
   draw_panel(cr, mem_r, theme::magenta);
@@ -59,8 +62,10 @@ bool OverviewPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
         snap_->mem_available <= snap_->mem_total ? snap_->mem_total - snap_->mem_available : 0;
     const int pct = static_cast<int>(
         100.0 * static_cast<double>(used) / static_cast<double>(snap_->mem_total) + 0.5);
+    const bool mem_hot = pct >= 90;
+    const Rgb mem_color = mem_hot ? mix_rgb(theme::magenta, theme::amber, 0.35 + 0.65 * alert_) : theme::magenta;
     show_text(*this, cr, format_percent_int(pct), mem_r.x + mem_r.w - 10, mem_r.y + 4, hero,
-              theme::magenta, Align::Right);
+              mem_color, Align::Right);
     show_text(*this, cr, format_gb_pair(used, snap_->mem_total), mem_r.x + mem_r.w - 78, mem_r.y + 10,
               "DejaVu Sans Mono 8", theme::magenta, Align::Right);
   } else {
@@ -69,7 +74,8 @@ bool OverviewPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   {
     Rect g = graph_rect(mem_r, 24);
     draw_grid(cr, g, theme::magenta);
-    if (hist_) stroke_series(cr, g, hist_->mem, 0, 1, theme::magenta, 1.6, false);
+    if (hist_) stroke_series(cr, g, hist_->mem, 0, 1, theme::magenta, 1.6, false, true);
+    draw_sweep(cr, g, sweep(), theme::magenta);
   }
 
   draw_panel(cr, net_r, theme::cyan);
@@ -88,6 +94,7 @@ bool OverviewPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     Rect g = graph_rect(net_r, 26);
     draw_grid(cr, g, theme::cyan);
     if (hist_) stroke_mirror(cr, g, hist_->rx, hist_->tx, theme::cyan, theme::magenta);
+    draw_sweep(cr, g, sweep(), theme::cyan);
   }
   return false;
 }

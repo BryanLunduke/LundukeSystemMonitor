@@ -81,6 +81,7 @@ struct Proc {
   std::string user;
   std::string comm;
   std::string name;
+  std::string cmdline;
   char state = '?';
   int nice = 0;
   int threads = 1;

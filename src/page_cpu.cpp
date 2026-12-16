@@ -36,39 +36,52 @@ void draw_leds(const Cairo::RefPtr<Cairo::Context>& cr, Gtk::Widget& widget, Rec
   const double label_h = 14;
   const double bar_top = area.y + 4;
   const double bar_h = std::max(8.0, area.h - label_h - 8);
-  const double gap = n > 24 ? 2 : 4;
+  // Narrow columns of separate lamps. Wide slabs read as one dark block.
+  const double gap = n > 24 ? 3 : 6;
   double bw = (area.w - gap * (n - 1)) / n;
-  const double cap = std::min(64.0, std::max(20.0, area.w / static_cast<double>(std::max(n, 1)) * 0.7));
+  const double cap = n > 16 ? 16.0 : 22.0;
   if (bw > cap) bw = cap;
+  if (bw < 8) bw = 8;
   const double total = bw * n + gap * (n - 1);
   double x = area.x + std::max(0.0, (area.w - total) / 2.0);
-  const int segs = 12;
-  const double seg_gap = 1.5;
-  const double seg_h = (bar_h - seg_gap * (segs - 1)) / segs;
+  const int segs = 8;
+  const double seg_gap = 3.0;
+  double seg_h = (bar_h - seg_gap * (segs - 1)) / segs;
+  if (seg_h > bw) seg_h = bw;
+  const double stack_h = segs * seg_h + (segs - 1) * seg_gap;
+  const double stack_top = bar_top + std::max(0.0, bar_h - stack_h);
   for (int i = 0; i < n; ++i) {
     double pct = percents[static_cast<std::size_t>(i)];
     if (pct < 0) pct = 0;
     if (pct > 100) pct = 100;
     int lit = static_cast<int>(std::lround(pct / 100.0 * segs));
-    if (pct > 0.5 && lit < 1) lit = 1;
+    if (pct >= 4.0 && lit < 1) lit = 1;
     if (lit > segs) lit = segs;
     for (int s = 0; s < segs; ++s) {
       const bool on = s >= segs - lit;
-      const double y = bar_top + s * (seg_h + seg_gap);
-      rounded_box(cr, x, y, std::max(2.0, bw), std::max(1.0, seg_h), 1.2);
-      if (!on) {
-        cr->set_source_rgba(theme::green.r, theme::green.g, theme::green.b, 0.08);
-      } else {
-        const double rank = lit <= 1 ? 1 : 1.0 - static_cast<double>(s - (segs - lit)) / static_cast<double>(lit);
-        const double a = 0.45 + 0.55 * rank;
-        cr->set_source_rgba(theme::green.r, theme::green.g, theme::green.b, a);
+      const double y = stack_top + s * (seg_h + seg_gap);
+      if (on) {
+        cr->set_source_rgba(theme::green.r, theme::green.g, theme::green.b, 0.28);
+        cr->rectangle(x - 1.5, y - 1.0, bw + 3.0, seg_h + 2.0);
+        cr->fill();
       }
-      cr->fill();
+      rounded_box(cr, x, y, bw, std::max(3.0, seg_h), 1.4);
+      if (!on) {
+        cr->set_source_rgba(theme::green.r, theme::green.g, theme::green.b, 0.22);
+        cr->fill_preserve();
+        cr->set_source_rgba(theme::green.r, theme::green.g, theme::green.b, 0.45);
+        cr->set_line_width(1);
+        cr->stroke();
+      } else {
+        const double rank = lit <= 1 ? 1.0 : 1.0 - static_cast<double>(s - (segs - lit)) / static_cast<double>(lit);
+        cr->set_source_rgba(theme::green.r, theme::green.g, theme::green.b, 0.55 + 0.45 * rank);
+        cr->fill();
+      }
     }
-    if (bw >= 14) {
+    if (bw >= 10) {
       char buf[16];
       std::snprintf(buf, sizeof buf, "%.0f", pct);
-      show_text(widget, cr, buf, x + bw / 2.0, bar_top + bar_h + 1, "DejaVu Sans Mono 7", theme::green,
+      show_text(widget, cr, buf, x + bw / 2.0, stack_top + stack_h + 2, "DejaVu Sans Mono 7", theme::green,
                 Align::Center);
     }
     x += bw + gap;
@@ -76,6 +89,28 @@ void draw_leds(const Cairo::RefPtr<Cairo::Context>& cr, Gtk::Widget& widget, Rec
 }
 
 }  // namespace
+
+bool CpuPage::ease_cores() {
+  std::vector<double> target;
+  if (snap_) {
+    for (std::size_t i = 1; i < snap_->cpus.size(); ++i) target.push_back(snap_->cpus[i].busy);
+  }
+  if (shown_cores_.size() != target.size()) {
+    shown_cores_ = target;
+    return false;
+  }
+  bool moving = false;
+  for (std::size_t i = 0; i < target.size(); ++i) {
+    const double d = target[i] - shown_cores_[i];
+    if (std::fabs(d) > 0.6) {
+      shown_cores_[i] += d * 0.45;
+      moving = true;
+    } else {
+      shown_cores_[i] = target[i];
+    }
+  }
+  return moving;
+}
 
 bool CpuPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   const double W = get_allocated_width();
@@ -95,16 +130,19 @@ bool CpuPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     if (!freq.empty()) meta += "  ·  " + freq;
   }
   show_text(*this, cr, meta, top.x + 48, top.y + 8, "DejaVu Sans 9", theme::muted);
+  const bool cpu_hot = snap_ && snap_->cpu_busy >= 90.0;
+  const Rgb cpu_color = cpu_hot ? mix_rgb(theme::green, theme::amber, 0.35 + 0.65 * alert_) : theme::green;
   const std::string pct = snap_ && snap_->has_delta ? format_percent_int(snap_->cpu_busy) : "—";
-  show_text(*this, cr, pct, top.x + top.w - 10, top.y + 4, "DejaVu Sans Mono Bold 18", theme::green,
+  show_text(*this, cr, pct, top.x + top.w - 10, top.y + 4, "DejaVu Sans Mono Bold 18", cpu_color,
             Align::Right);
 
   Rect g{top.x + 8, top.y + 28, top.w - 16, top.h - 48};
   if (g.h < 10) g.h = 10;
   draw_grid(cr, g, theme::green);
   if (hist_) {
-    stroke_series(cr, g, hist_->cpu, 0, 1, theme::green, 1.6, false);
-    stroke_series(cr, g, hist_->kernel, 0, 1, theme::kernel, 1.2, false);
+    stroke_series(cr, g, hist_->cpu, 0, 1, theme::green, 1.6, false, true);
+    stroke_series(cr, g, hist_->kernel, 0, 1, theme::kernel, 1.2, false, false);
+    draw_sweep(cr, g, sweep(), theme::green);
   }
   show_text(*this, cr, "total", top.x + 28, top.y + top.h - 18, "DejaVu Sans 8", theme::green);
   cr->set_source_rgb(theme::green.r, theme::green.g, theme::green.b);
@@ -136,8 +174,8 @@ bool CpuPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     show_text(*this, cr, "PER CORE", cores.x + 10, cores.y + 6, "DejaVu Sans Bold 9", theme::green);
     show_text(*this, cr, "% busy", cores.x + cores.w - 10, cores.y + 7, "DejaVu Sans 8", theme::muted,
               Align::Right);
-    std::vector<double> bars;
-    if (snap_) {
+    std::vector<double> bars = shown_cores_;
+    if (bars.empty() && snap_) {
       for (std::size_t i = 1; i < snap_->cpus.size(); ++i) bars.push_back(snap_->cpus[i].busy);
     }
     Rect leds{cores.x + 10, cores.y + 24, cores.w - 20, cores.h - 30};

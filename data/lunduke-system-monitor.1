@@ -28,6 +28,11 @@ with a filter and an End Task button. End Task sends SIGTERM, and only to
 a process you own. Kill sends SIGKILL. Priority uses setpriority. A wider
 window adds PID, user, and a Net column.
 .PP
+View > Pause Updates (Ctrl+P) freezes sampling so a spike can be read.
+File > Save Snapshot writes the current readings to a text file.
+A short sweep crosses each graph when a new sample arrives. CPU and memory
+use a 0 to 100 percent scale, with a fill under the line.
+.PP
 Samples are taken on a background thread so the window stays responsive.
 The default interval is one second. Disk counters from
 .B /proc/diskstats

@@ -17,6 +17,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace lsm {
 namespace {
@@ -104,6 +106,8 @@ struct ProcessPage::Impl {
   Impl(ProcessPage& page, const Settings& settings);
   void build();
   void rebuild();
+  void note_processes(const Snapshot* snap);
+  bool is_fresh(int pid) const;
   void style_mode();
   void update_footer();
   void move_sel(int index);
@@ -133,6 +137,9 @@ struct ProcessPage::Impl {
   bool dirty_ = true;
   SortKey sort_ = SortKey::Cpu;
   int selected_pid_ = 0;
+  std::unordered_set<int> seen_pids_;
+  std::unordered_map<int, int> fresh_;
+  bool saw_processes_ = false;
   std::string filter_text_;
   std::vector<FlatProc> rows_;
 
@@ -247,9 +254,33 @@ int ProcessPage::Impl::selected_index() const {
   return -1;
 }
 
+void ProcessPage::Impl::note_processes(const Snapshot* snap) {
+  if (!snap) return;
+  std::unordered_set<int> now;
+  now.reserve(snap->procs.size());
+  for (const Proc& proc : snap->procs) now.insert(proc.pid);
+  if (saw_processes_) {
+    for (auto it = fresh_.begin(); it != fresh_.end();) {
+      if (!now.count(it->first) || --(it->second) <= 0) it = fresh_.erase(it);
+      else ++it;
+    }
+    for (int pid : now) {
+      if (!seen_pids_.count(pid)) fresh_[pid] = 3;
+    }
+  }
+  seen_pids_ = std::move(now);
+  saw_processes_ = true;
+}
+
+bool ProcessPage::Impl::is_fresh(int pid) const {
+  return fresh_.find(pid) != fresh_.end();
+}
+
 void ProcessPage::Impl::update_footer() {
   if (const Proc* proc = selected_proc()) {
-    selected_label_.set_text(proc->name + "    ·    PID " + std::to_string(proc->pid));
+    selected_label_.set_text(proc->name + "    ·    PID " + std::to_string(proc->pid) + "    ·    " +
+                             std::string(1, proc->state) + "    ·    nice " + std::to_string(proc->nice) +
+                             "    ·    " + std::to_string(proc->threads) + " thr");
     end_btn_.set_sensitive(true);
   } else {
     selected_label_.set_text("No process selected");
@@ -383,6 +414,10 @@ bool ProcessPage::Impl::List::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
       cr->set_source_rgb(theme::select.r, theme::select.g, theme::select.b);
       cr->rectangle(0, y, W, kRowH);
       cr->fill();
+    } else if (host_->is_fresh(proc.pid)) {
+      cr->set_source_rgba(theme::amber.r, theme::amber.g, theme::amber.b, 0.22);
+      cr->rectangle(0, y, W, kRowH);
+      cr->fill();
     } else if (i % 2 == 1) {
       cr->set_source_rgba(1, 1, 1, 0.015);
       cr->rectangle(0, y, W, kRowH);
@@ -488,6 +523,8 @@ void ProcessPage::set_snapshot(const Snapshot* snap, bool expanded) {
   impl_->style_mode();
   if (get_mapped()) impl_->rebuild();
 }
+
+void ProcessPage::note_processes(const Snapshot* snap) { impl_->note_processes(snap); }
 
 void ProcessPage::set_expanded(bool expanded) {
   if (impl_->expanded_ == expanded) return;
