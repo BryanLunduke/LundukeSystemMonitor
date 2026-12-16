@@ -1,3 +1,13 @@
+lunduke-system-monitor (0.3.15-1) unstable; urgency=medium
+
+  * Numbers keep a decimal point when the locale uses a comma.
+  * SIGTERM and SIGINT save settings and exit, instead of being killed
+    mid-update.
+  * The network name no longer appears and disappears as a rate grows
+    from KB/s to MB/s.
+
+ -- LCOS <lcos@lunduke.com>  Wed, 16 Dec 2026 17:40:00 +0000
+
 lunduke-system-monitor (0.3.14-1) unstable; urgency=medium
 
   * On a very small window the network name no longer runs through the

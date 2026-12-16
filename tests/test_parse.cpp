@@ -16,6 +16,7 @@
 
 #include <cerrno>
 #include <chrono>
+#include <clocale>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -274,6 +275,13 @@ int main() {
   CHECK(lsm::format_rate(10 * 1024) == "10 KB/s");
   CHECK(lsm::format_rate(1024.0 * 1024.0) == "1.0 MB/s");
   CHECK(lsm::format_rate(1024.0 * 1024.0 * 1024.0) == "1.0 GB/s");
+  if (std::setlocale(LC_NUMERIC, "de_DE.UTF-8") != nullptr) {
+    CHECK(lsm::format_rate(1.5 * 1024 * 1024) == "1.5 MB/s");
+    CHECK(lsm::format_gb_pair(18ull * 1024 * 1024 * 1024, 31ull * 1024 * 1024 * 1024).find("18.0 / 31.0 GB") == 0);
+    CHECK(lsm::format_load(1.25) == "1.25");
+    CHECK(lsm::format_cpu_cell(14.62) == "14.6");
+    std::setlocale(LC_NUMERIC, "C");
+  }
   CHECK(lsm::format_count(1108) == "1,108");
   CHECK(lsm::format_count(241) == "241");
   CHECK(std::fabs(lsm::unit_scale(0.7, 0, 1) - 0.7) < 1e-9);

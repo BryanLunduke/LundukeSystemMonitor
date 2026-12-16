@@ -87,7 +87,7 @@ void draw_parts(const Cairo::RefPtr<Cairo::Context>& cr, Gtk::Widget& widget, Re
   for (const Part& item : items) {
     square(cr, lx, ly + 2, 8, item.color, 0.95);
     char buf[64];
-    std::snprintf(buf, sizeof buf, "%s %.1f", item.name,
+    format_c(buf, sizeof buf, "%s %.1f", item.name,
                   static_cast<double>(item.bytes) / (1024.0 * 1024.0 * 1024.0));
     const int tw = show_text(widget, cr, buf, lx + 12, ly, "DejaVu Sans 8", item.color);
     lx += 12 + tw + 14;

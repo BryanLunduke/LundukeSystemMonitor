@@ -6,6 +6,7 @@
 #include "draw.hpp"
 #include "format.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -83,7 +84,11 @@ bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
         return tw;
       };
       const std::string down = std::string("↓ ") + format_rate(snap_->rx_bps);
-      const int down_w = px(down, "DejaVu Sans Mono Bold 10");
+      // "1023.9 MB/s" is as wide as a normal rate gets. Measuring the live
+      // string would hide the name when the rate grows from KB/s to MB/s
+      // and show it again when the rate falls.
+      const int down_w = std::max(px(down, "DejaVu Sans Mono Bold 10"),
+                                  px("↓ 1023.9 MB/s", "DejaVu Sans Mono Bold 10"));
       const double down_left = graph.x + graph.w - 130 - down_w;
       const int head_w = px(full, "DejaVu Sans Bold 11");
       fits = graph.x + 10 + head_w + 12 < down_left;

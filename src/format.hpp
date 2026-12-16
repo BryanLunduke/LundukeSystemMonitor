@@ -5,10 +5,15 @@
 
 #include "model.hpp"
 
+#include <cstdarg>
 #include <cstdint>
 #include <string>
 
 namespace lsm {
+
+// snprintf with a C decimal point. GTK resets the process locale, and a
+// comma in "1,2 GB" is not the number this program shows.
+int format_c(char* buf, std::size_t n, const char* fmt, ...);
 
 std::string format_bytes(double bytes);
 std::string format_gb1(double bytes);
