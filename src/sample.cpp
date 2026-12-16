@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 LCOS <lcos@lunduke.com>
+
+#include "sample.hpp"
+
+#include "parse.hpp"
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <unordered_map>
+#include <utility>
+
+namespace lsm {
+namespace {
+
+double mono_seconds() {
+  timespec ts{};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) / 1e9;
+}
+
+std::string read_file(const std::string& path, std::size_t cap) {
+  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return {};
+  std::string out;
+  char buf[4096];
+  while (out.size() < cap) {
+    const ssize_t n = read(fd, buf, sizeof buf);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    if (n == 0) break;
+    out.append(buf, buf + n);
+  }
+  close(fd);
+  return out;
+}
+
+std::string join_path(const std::string& a, const std::string& b) {
+  if (a.empty() || a == "/") return "/" + b;
+  if (a.back() == '/') return a + b;
+  return a + "/" + b;
+}
+
+bool all_digits(const char* s) {
+  if (!s || !*s) return false;
+  for (const char* p = s; *p; ++p) {
+    if (*p < '0' || *p > '9') return false;
+  }
+  return true;
+}
+
+class Passwd {
+ public:
+  std::string name(unsigned uid) {
+    load();
+    auto it = names_.find(uid);
+    if (it == names_.end()) return std::to_string(uid);
+    return it->second;
+  }
+
+ private:
+  void load() {
+    if (loaded_) return;
+    loaded_ = true;
+    std::ifstream in("/etc/passwd");
+    std::string line;
+    while (std::getline(in, line)) {
+      if (line.empty() || line[0] == '#') continue;
+      auto c1 = line.find(':');
+      if (c1 == std::string::npos) continue;
+      auto c2 = line.find(':', c1 + 1);
+      if (c2 == std::string::npos) continue;
+      auto c3 = line.find(':', c2 + 1);
+      if (c3 == std::string::npos) continue;
+      unsigned long uid = 0;
+      try {
+        uid = std::stoul(line.substr(c2 + 1, c3 - c2 - 1));
+      } catch (...) {
+        continue;
+      }
+      if (!names_.count(static_cast<unsigned>(uid))) {
+        names_[static_cast<unsigned>(uid)] = line.substr(0, c1);
+      }
+    }
+  }
+
+  bool loaded_ = false;
+  std::unordered_map<unsigned, std::string> names_;
+};
+
+Passwd& passwd() {
+  static Passwd cache;
+  return cache;
+}
+
+unsigned owner_of(const std::string& path) {
+  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return 0;
+  struct stat st {};
+  const int rc = fstat(fd, &st);
+  close(fd);
+  if (rc != 0) return 0;
+  return static_cast<unsigned>(st.st_uid);
+}
+
+int read_int_file(const std::string& path, int fallback) {
+  const std::string text = read_file(path, 64);
+  if (text.empty()) return fallback;
+  try {
+    size_t idx = 0;
+    int v = std::stoi(text, &idx);
+    return v;
+  } catch (...) {
+    return fallback;
+  }
+}
+
+std::string trim_line(const std::string& text) {
+  std::string s = text;
+  while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
+  return s;
+}
+
+const Iface* find_iface(const std::vector<Iface>& ifaces, const std::string& name) {
+  for (const Iface& iface : ifaces) {
+    if (iface.name == name) return &iface;
+  }
+  return nullptr;
+}
+
+const Proc* find_proc(const std::vector<Proc>& procs, int pid) {
+  for (const Proc& proc : procs) {
+    if (proc.pid == pid) return &proc;
+  }
+  return nullptr;
+}
+
+const Disk* find_disk(const std::vector<Disk>& disks, const std::string& name) {
+  for (const Disk& disk : disks) {
+    if (disk.name == name) return &disk;
+  }
+  return nullptr;
+}
+
+double read_temp(const std::string& sys_root) {
+  const std::string thermal = join_path(sys_root, "class/thermal");
+  DIR* dir = opendir(thermal.c_str());
+  if (!dir) return -1;
+  double best = -1;
+  bool preferred = false;
+  while (dirent* de = readdir(dir)) {
+    if (std::strncmp(de->d_name, "thermal_zone", 12) != 0) continue;
+    const std::string base = join_path(thermal, de->d_name);
+    const std::string type = trim_line(read_file(join_path(base, "type"), 128));
+    const int milli = read_int_file(join_path(base, "temp"), -1000000);
+    if (milli < 0) continue;
+    const double c = static_cast<double>(milli) / 1000.0;
+    if (c < 1 || c > 140) continue;
+    const bool want = type.find("x86_pkg") != std::string::npos ||
+                      type.find("cpu") != std::string::npos ||
+                      type.find("coretemp") != std::string::npos ||
+                      type.find("k10temp") != std::string::npos;
+    if (want && (!preferred || c > best)) {
+      preferred = true;
+      best = c;
+    } else if (!preferred && c > best) {
+      best = c;
+    }
+  }
+  closedir(dir);
+  return best;
+}
+
+}  // namespace
+
+Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, const Snapshot* prev) {
+  Snapshot snap;
+  snap.when = mono_seconds();
+  const long hz = sysconf(_SC_CLK_TCK);
+  const long page = sysconf(_SC_PAGESIZE);
+  const double dt = prev ? snap.when - prev->when : 0;
+
+  std::vector<CpuTimes> cpus;
+  if (parse_stat(read_file(join_path(proc_root, "stat"), 1 << 20), cpus)) {
+    if (prev && prev->cpus.size() == cpus.size() && dt > 0) {
+      for (std::size_t i = 0; i < cpus.size(); ++i) cpu_delta(cpus[i], prev->cpus[i]);
+      snap.has_delta = true;
+    }
+    snap.cpus = std::move(cpus);
+    if (!snap.cpus.empty()) {
+      snap.cpu_busy = snap.cpus[0].busy;
+      snap.cpu_kernel = snap.cpus[0].kernel;
+      snap.threads = snap.cpus.size() > 1 ? static_cast<int>(snap.cpus.size()) - 1 : 1;
+    }
+  }
+
+  CpuInfo info;
+  if (parse_cpuinfo(read_file(join_path(proc_root, "cpuinfo"), 1 << 20), info)) {
+    snap.cores = info.cores;
+    snap.mhz = info.mhz;
+    if (snap.threads == 0) snap.threads = info.threads;
+  } else {
+    snap.cores = snap.threads;
+  }
+  if (snap.cores <= 0) snap.cores = snap.threads;
+
+  double load = 0;
+  if (parse_loadavg(read_file(join_path(proc_root, "loadavg"), 256), load)) {
+    snap.load1 = load;
+    snap.has_load = true;
+  }
+  double up = 0;
+  if (parse_uptime(read_file(join_path(proc_root, "uptime"), 256), up)) snap.uptime = up;
+
+  MemRaw mem;
+  if (parse_meminfo(read_file(join_path(proc_root, "meminfo"), 1 << 16), mem)) {
+    snap.mem_total = mem.total;
+    snap.mem_free = mem.free;
+    snap.mem_available = mem.available;
+    snap.swap_total = mem.swap_total;
+    snap.swap_free = mem.swap_free;
+    snap.mem = mem_parts(mem);
+  }
+
+  parse_netdev(read_file(join_path(proc_root, "net/dev"), 1 << 16), snap.ifaces);
+  std::vector<std::pair<std::string, int>> wifi;
+  parse_wireless(read_file(join_path(proc_root, "net/wireless"), 1 << 16), wifi);
+  for (Iface& iface : snap.ifaces) {
+    const std::string base = join_path(join_path(sys_root, "class/net"), iface.name);
+    const std::string state = trim_line(read_file(join_path(base, "operstate"), 64));
+    iface.up = state == "up" || state == "unknown";
+    const int speed = read_int_file(join_path(base, "speed"), -1);
+    iface.speed_mbps = speed > 0 ? speed : -1;
+    for (const auto& item : wifi) {
+      if (item.first == iface.name) {
+        iface.has_signal = true;
+        iface.signal_dbm = item.second;
+      }
+    }
+    if (prev && dt > 0) {
+      if (const Iface* old = find_iface(prev->ifaces, iface.name)) {
+        if (iface.rx_bytes >= old->rx_bytes) {
+          iface.rx_bps = static_cast<double>(iface.rx_bytes - old->rx_bytes) / dt;
+        }
+        if (iface.tx_bytes >= old->tx_bytes) {
+          iface.tx_bps = static_cast<double>(iface.tx_bytes - old->tx_bytes) / dt;
+        }
+      }
+    }
+  }
+  std::string route;
+  parse_route(read_file(join_path(proc_root, "net/route"), 1 << 16), route);
+  const Iface* primary = nullptr;
+  if (!route.empty() && route != "lo") primary = find_iface(snap.ifaces, route);
+  if (!primary) {
+    uint64_t best = 0;
+    for (const Iface& iface : snap.ifaces) {
+      if (iface.name == "lo") continue;
+      const uint64_t n = iface.rx_bytes + iface.tx_bytes;
+      if (!primary || n > best) {
+        primary = &iface;
+        best = n;
+      }
+    }
+  }
+  if (primary) {
+    snap.primary_iface = primary->name;
+    snap.rx_bps = primary->rx_bps;
+    snap.tx_bps = primary->tx_bps;
+  }
+
+  parse_diskstats(read_file(join_path(proc_root, "diskstats"), 1 << 16), snap.disks);
+  if (prev && dt > 0) {
+    uint64_t read_sectors = 0;
+    uint64_t write_sectors = 0;
+    for (const Disk& disk : snap.disks) {
+      if (disk.name.find("loop") == 0) continue;
+      const Disk* old = find_disk(prev->disks, disk.name);
+      if (!old) continue;
+      if (disk.sectors_read >= old->sectors_read) read_sectors += disk.sectors_read - old->sectors_read;
+      if (disk.sectors_written >= old->sectors_written) {
+        write_sectors += disk.sectors_written - old->sectors_written;
+      }
+    }
+    snap.disk_read_bps = static_cast<double>(read_sectors) * 512.0 / dt;
+    snap.disk_write_bps = static_cast<double>(write_sectors) * 512.0 / dt;
+  }
+
+  snap.temp_c = read_temp(sys_root);
+
+  DIR* dir = opendir(proc_root.c_str());
+  if (dir) {
+    while (dirent* de = readdir(dir)) {
+      if (!all_digits(de->d_name)) continue;
+      const std::string pid_dir = join_path(proc_root, de->d_name);
+      PidStat st;
+      if (!parse_pid_stat(read_file(join_path(pid_dir, "stat"), 4096), st)) continue;
+      PidStatm stm;
+      std::string cmdline = read_file(join_path(pid_dir, "cmdline"), 512);
+      for (char& c : cmdline) {
+        if (c == '\0') c = ' ';
+      }
+      Proc proc;
+      proc.pid = st.pid;
+      proc.ppid = st.ppid;
+      proc.comm = st.comm;
+      proc.name = display_name(st.comm, cmdline);
+      proc.state = st.state;
+      proc.nice = st.nice;
+      proc.threads = st.threads;
+      proc.utime = st.utime;
+      proc.stime = st.stime;
+      proc.uid = owner_of(pid_dir);
+      proc.user = passwd().name(proc.uid);
+      if (parse_pid_statm(read_file(join_path(pid_dir, "statm"), 256), stm) && page > 0) {
+        proc.rss_bytes = stm.resident_pages * static_cast<uint64_t>(page);
+      }
+      if (prev && dt > 0 && hz > 0) {
+        if (const Proc* old = find_proc(prev->procs, proc.pid)) {
+          proc.cpu = proc_cpu_percent(old->utime + old->stime, proc.utime + proc.stime, dt, hz);
+        }
+      }
+      snap.thread_count += proc.threads > 0 ? proc.threads : 1;
+      snap.procs.push_back(std::move(proc));
+    }
+    closedir(dir);
+  }
+  snap.process_count = static_cast<int>(snap.procs.size());
+  return snap;
+}
+
+}  // namespace lsm

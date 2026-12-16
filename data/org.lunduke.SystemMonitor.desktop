@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Lunduke System Monitor
+Comment=System monitor for LCOS
+Exec=lunduke-system-monitor
+Icon=org.lunduke.SystemMonitor
+Terminal=false
+Type=Application
+Categories=System;Monitor;GTK;
+Keywords=system;monitor;cpu;memory;process;network;
+StartupWMClass=lunduke-system-monitor

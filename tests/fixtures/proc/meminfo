@@ -1,0 +1,14 @@
+MemTotal:       32768000 kB
+MemFree:         7969177 kB
+MemAvailable:   13316915 kB
+Buffers:          512000 kB
+Cached:          8388608 kB
+SwapCached:            0 kB
+SwapTotal:       8388608 kB
+SwapFree:        7444889 kB
+Shmem:            943718 kB
+SReclaimable:    1048576 kB
+SUnreclaim:       786432 kB
+KernelStack:       16384 kB
+PageTables:        32768 kB
+Percpu:            16384 kB

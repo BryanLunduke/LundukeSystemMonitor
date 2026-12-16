@@ -1,0 +1,516 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 LCOS <lcos@lunduke.com>
+
+#include "page_processes.hpp"
+
+#include "draw.hpp"
+#include "format.hpp"
+#include "parse.hpp"
+
+#include <gdk/gdkkeysyms.h>
+#include <gtkmm/box.h>
+#include <gtkmm/button.h>
+#include <gtkmm/drawingarea.h>
+#include <gtkmm/entry.h>
+#include <gtkmm/label.h>
+#include <gtkmm/scrolledwindow.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace lsm {
+namespace {
+
+constexpr int kRowH = 20;
+constexpr int kHeadH = 22;
+
+struct Columns {
+  double x_pid = 0, w_pid = 0;
+  double x_user = 0, w_user = 0;
+  double x_cmd = 0, w_cmd = 0;
+  double x_cpu = 0, w_cpu = 0;
+  double x_mem = 0, w_mem = 0;
+  double x_net = 0, w_net = 0;
+  bool expanded = false;
+};
+
+Columns make_columns(double width, bool expanded) {
+  Columns c;
+  c.expanded = expanded;
+  const double left = 8;
+  const double right = 8;
+  const double gap = 8;
+  if (expanded) {
+    c.w_pid = 52;
+    c.w_user = 78;
+    c.w_cpu = 96;
+    c.w_mem = 78;
+    c.w_net = 72;
+  } else {
+    c.w_cpu = 72;
+    c.w_mem = 74;
+  }
+  int gaps = 2;
+  if (expanded) gaps = 5;
+  const double fixed = c.w_pid + c.w_user + c.w_cpu + c.w_mem + c.w_net;
+  c.w_cmd = width - left - right - fixed - gap * gaps;
+  if (c.w_cmd < 36) c.w_cmd = 36;
+  double x = left;
+  auto place = [&](double& ox, double w) {
+    ox = x;
+    if (w > 0) x += w + gap;
+  };
+  if (expanded) {
+    place(c.x_pid, c.w_pid);
+    place(c.x_user, c.w_user);
+  }
+  place(c.x_cmd, c.w_cmd);
+  place(c.x_cpu, c.w_cpu);
+  place(c.x_mem, c.w_mem);
+  if (expanded) place(c.x_net, c.w_net);
+  return c;
+}
+
+}  // namespace
+
+struct ProcessPage::Impl {
+  class Header : public Gtk::DrawingArea {
+   public:
+    explicit Header(Impl* host) : host_(host) {
+      set_size_request(-1, kHeadH);
+      add_events(Gdk::BUTTON_PRESS_MASK);
+    }
+    bool on_draw(const Cairo::RefPtr<Cairo::Context>& cr) override;
+    bool on_button_press_event(GdkEventButton* event) override;
+
+   private:
+    Impl* host_ = nullptr;
+  };
+
+  class List : public Gtk::DrawingArea {
+   public:
+    explicit List(Impl* host) : host_(host) {
+      add_events(Gdk::BUTTON_PRESS_MASK | Gdk::KEY_PRESS_MASK);
+      set_can_focus(true);
+    }
+    bool on_draw(const Cairo::RefPtr<Cairo::Context>& cr) override;
+    bool on_button_press_event(GdkEventButton* event) override;
+    bool on_key_press_event(GdkEventKey* event) override;
+
+   private:
+    Impl* host_ = nullptr;
+  };
+
+  Impl(ProcessPage& page, const Settings& settings);
+  void build();
+  void rebuild();
+  void style_mode();
+  void update_footer();
+  void move_sel(int index);
+  int selected_index() const;
+  const Proc* selected_proc() const;
+  void ensure_visible(int index);
+  SortKey column_at(double x) const;
+
+  ProcessPage& page_;
+  Header header_;
+  List list_;
+  Gtk::Box box_{Gtk::ORIENTATION_VERTICAL, 0};
+  Gtk::Box toolbar_{Gtk::ORIENTATION_HORIZONTAL, 6};
+  Gtk::Box footer_{Gtk::ORIENTATION_HORIZONTAL, 8};
+  Gtk::Entry filter_;
+  Gtk::Button tree_btn_{"TREE"};
+  Gtk::Button flat_btn_{"FLAT"};
+  Gtk::ScrolledWindow scroll_;
+  Gtk::Label selected_label_;
+  Gtk::Button end_btn_{"END TASK"};
+  Glib::RefPtr<Gtk::Adjustment> adj_;
+
+  const Snapshot* snap_ = nullptr;
+  bool expanded_ = false;
+  bool tree_ = true;
+  bool desc_ = true;
+  bool dirty_ = true;
+  SortKey sort_ = SortKey::Cpu;
+  int selected_pid_ = 0;
+  std::string filter_text_;
+  std::vector<FlatProc> rows_;
+
+  sigc::signal<void> end_signal_;
+  sigc::signal<void, int> renice_signal_;
+  sigc::signal<void> prefs_signal_;
+};
+
+ProcessPage::Impl::Impl(ProcessPage& page, const Settings& settings)
+    : page_(page), header_(this), list_(this) {
+  tree_ = settings.tree;
+  sort_ = settings.sort;
+  desc_ = settings.sort_desc;
+  build();
+}
+
+void ProcessPage::Impl::build() {
+  page_.set_hexpand(true);
+  page_.set_vexpand(true);
+  page_.get_style_context()->add_class("lsm-page");
+  box_.set_hexpand(true);
+  box_.set_vexpand(true);
+
+  filter_.set_placeholder_text("filter...");
+  filter_.set_hexpand(true);
+  filter_.get_style_context()->add_class("lsm-filter");
+  tree_btn_.set_relief(Gtk::RELIEF_NONE);
+  flat_btn_.set_relief(Gtk::RELIEF_NONE);
+  tree_btn_.get_style_context()->add_class("lsm-mode");
+  flat_btn_.get_style_context()->add_class("lsm-mode");
+  end_btn_.set_relief(Gtk::RELIEF_NONE);
+  end_btn_.set_can_default(false);
+  end_btn_.get_style_context()->add_class("lsm-end");
+  selected_label_.set_halign(Gtk::ALIGN_START);
+  selected_label_.set_hexpand(true);
+  selected_label_.set_ellipsize(Pango::ELLIPSIZE_END);
+  selected_label_.get_style_context()->add_class("lsm-sel");
+
+  toolbar_.set_margin_top(6);
+  toolbar_.set_margin_bottom(4);
+  toolbar_.set_margin_start(6);
+  toolbar_.set_margin_end(6);
+  toolbar_.pack_start(filter_, Gtk::PACK_EXPAND_WIDGET);
+  toolbar_.pack_start(tree_btn_, Gtk::PACK_SHRINK);
+  toolbar_.pack_start(flat_btn_, Gtk::PACK_SHRINK);
+
+  scroll_.set_policy(Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
+  scroll_.set_shadow_type(Gtk::SHADOW_NONE);
+  scroll_.set_vexpand(true);
+  scroll_.get_style_context()->add_class("lsm-scroll");
+  scroll_.add(list_);
+  adj_ = scroll_.get_vadjustment();
+
+  footer_.set_margin_top(4);
+  footer_.set_margin_bottom(6);
+  footer_.set_margin_start(8);
+  footer_.set_margin_end(8);
+  footer_.pack_start(selected_label_, Gtk::PACK_EXPAND_WIDGET);
+  footer_.pack_start(end_btn_, Gtk::PACK_SHRINK);
+
+  box_.pack_start(toolbar_, Gtk::PACK_SHRINK);
+  box_.pack_start(header_, Gtk::PACK_SHRINK);
+  box_.pack_start(scroll_, Gtk::PACK_EXPAND_WIDGET);
+  box_.pack_start(footer_, Gtk::PACK_SHRINK);
+  page_.add(box_);
+
+  filter_.signal_changed().connect([this] {
+    filter_text_ = filter_.get_text();
+    rebuild();
+  });
+  tree_btn_.signal_clicked().connect([this] {
+    tree_ = expanded_ ? true : !tree_;
+    style_mode();
+    rebuild();
+    prefs_signal_.emit();
+  });
+  flat_btn_.signal_clicked().connect([this] {
+    tree_ = false;
+    style_mode();
+    rebuild();
+    prefs_signal_.emit();
+  });
+  end_btn_.signal_clicked().connect([this] { end_signal_.emit(); });
+  adj_->signal_value_changed().connect([this] { list_.queue_draw(); });
+  style_mode();
+  update_footer();
+}
+
+void ProcessPage::Impl::style_mode() {
+  auto mark = [](Gtk::Button& button, bool on) {
+    if (on) button.get_style_context()->add_class("active");
+    else button.get_style_context()->remove_class("active");
+  };
+  mark(tree_btn_, tree_);
+  mark(flat_btn_, !tree_);
+  flat_btn_.set_visible(expanded_);
+}
+
+const Proc* ProcessPage::Impl::selected_proc() const {
+  if (!snap_ || selected_pid_ <= 0) return nullptr;
+  for (const Proc& proc : snap_->procs) {
+    if (proc.pid == selected_pid_) return &proc;
+  }
+  return nullptr;
+}
+
+int ProcessPage::Impl::selected_index() const {
+  for (int i = 0; i < static_cast<int>(rows_.size()); ++i) {
+    const Proc& proc = snap_->procs[static_cast<std::size_t>(rows_[static_cast<std::size_t>(i)].index)];
+    if (proc.pid == selected_pid_) return i;
+  }
+  return -1;
+}
+
+void ProcessPage::Impl::update_footer() {
+  if (const Proc* proc = selected_proc()) {
+    selected_label_.set_text(proc->name + "    ·    PID " + std::to_string(proc->pid));
+    end_btn_.set_sensitive(true);
+  } else {
+    selected_label_.set_text("No process selected");
+    end_btn_.set_sensitive(false);
+  }
+}
+
+void ProcessPage::Impl::ensure_visible(int index) {
+  if (!adj_ || index < 0) return;
+  const double y = index * kRowH;
+  const double top = adj_->get_value();
+  const double page = adj_->get_page_size();
+  if (y < top) adj_->set_value(y);
+  else if (y + kRowH > top + page) adj_->set_value(std::max(0.0, y + kRowH - page));
+}
+
+void ProcessPage::Impl::move_sel(int index) {
+  if (rows_.empty() || !snap_) {
+    selected_pid_ = 0;
+    update_footer();
+    list_.queue_draw();
+    return;
+  }
+  if (index < 0) index = 0;
+  if (index >= static_cast<int>(rows_.size())) index = static_cast<int>(rows_.size()) - 1;
+  const FlatProc& row = rows_[static_cast<std::size_t>(index)];
+  selected_pid_ = snap_->procs[static_cast<std::size_t>(row.index)].pid;
+  ensure_visible(index);
+  update_footer();
+  list_.queue_draw();
+}
+
+void ProcessPage::Impl::rebuild() {
+  dirty_ = false;
+  rows_.clear();
+  if (snap_) rows_ = flatten_processes(snap_->procs, filter_text_, sort_, desc_, tree_);
+  if (selected_pid_ > 0 && !selected_proc()) selected_pid_ = 0;
+  if (selected_pid_ == 0 && snap_ && !rows_.empty()) {
+    selected_pid_ = snap_->procs[static_cast<std::size_t>(rows_[0].index)].pid;
+  }
+  const int height = std::max(kRowH, static_cast<int>(rows_.size()) * kRowH);
+  list_.set_size_request(-1, height);
+  style_mode();
+  update_footer();
+  header_.queue_draw();
+  list_.queue_draw();
+}
+
+SortKey ProcessPage::Impl::column_at(double x) const {
+  const Columns c = make_columns(header_.get_allocated_width(), expanded_);
+  auto hit = [&](double ox, double w) { return w > 0 && x >= ox && x < ox + w; };
+  if (hit(c.x_pid, c.w_pid)) return SortKey::Pid;
+  if (hit(c.x_user, c.w_user)) return SortKey::User;
+  if (hit(c.x_cpu, c.w_cpu)) return SortKey::Cpu;
+  if (hit(c.x_mem, c.w_mem)) return SortKey::Mem;
+  return SortKey::Name;
+}
+
+bool ProcessPage::Impl::Header::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
+  const double W = get_allocated_width();
+  paint_bg(cr, W, kHeadH);
+  cr->set_source_rgba(theme::cyan.r, theme::cyan.g, theme::cyan.b, 0.18);
+  cr->set_line_width(1);
+  cr->move_to(0, kHeadH - 0.5);
+  cr->line_to(W, kHeadH - 0.5);
+  cr->stroke();
+  const Columns c = make_columns(W, host_->expanded_);
+  auto label = [&](const std::string& text, double x, double w, SortKey key, Align align) {
+    if (w <= 0) return;
+    const bool active = host_->sort_ == key;
+    const Rgb color = active ? theme::green : theme::muted;
+    const double tx = align == Align::Right ? x + w - 2 : x;
+    std::string shown = text;
+    if (active) shown += host_->desc_ ? "  ▾" : "  ▴";
+    show_text(*this, cr, shown, tx, 4, "DejaVu Sans Mono Bold 8", color, align, w);
+  };
+  if (c.expanded) {
+    label("PID", c.x_pid, c.w_pid, SortKey::Pid, Align::Left);
+    label("USER", c.x_user, c.w_user, SortKey::User, Align::Left);
+  }
+  label("COMMAND", c.x_cmd, c.w_cmd, SortKey::Name, Align::Left);
+  label("CPU%", c.x_cpu, c.w_cpu, SortKey::Cpu, Align::Right);
+  label("MEM", c.x_mem, c.w_mem, SortKey::Mem, Align::Right);
+  if (c.expanded) {
+    show_text(*this, cr, "NET", c.x_net + c.w_net - 2, 4, "DejaVu Sans Mono Bold 8", theme::muted,
+              Align::Right);
+  }
+  return false;
+}
+
+bool ProcessPage::Impl::Header::on_button_press_event(GdkEventButton* event) {
+  if (event->button != 1) return false;
+  const Columns c = make_columns(get_allocated_width(), host_->expanded_);
+  if (c.expanded && event->x >= c.x_net && event->x < c.x_net + c.w_net) return true;
+  const SortKey key = host_->column_at(event->x);
+  if (key == host_->sort_) host_->desc_ = !host_->desc_;
+  else {
+    host_->sort_ = key;
+    host_->desc_ = !(key == SortKey::Name || key == SortKey::User || key == SortKey::Pid);
+  }
+  host_->rebuild();
+  host_->prefs_signal_.emit();
+  return true;
+}
+
+bool ProcessPage::Impl::List::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
+  const double W = std::max(1, get_allocated_width());
+  const double H = std::max(1, get_allocated_height());
+  paint_bg(cr, W, H);
+  if (!host_->snap_) return false;
+  const Columns c = make_columns(W, host_->expanded_);
+  double top = 0;
+  double page = H;
+  if (host_->adj_) {
+    top = host_->adj_->get_value();
+    page = std::max(page, host_->adj_->get_page_size());
+  }
+  int i0 = static_cast<int>(top / kRowH) - 1;
+  int i1 = static_cast<int>((top + page) / kRowH) + 2;
+  if (i0 < 0) i0 = 0;
+  if (i1 > static_cast<int>(host_->rows_.size())) i1 = static_cast<int>(host_->rows_.size());
+  if (host_->rows_.empty()) {
+    show_text(*this, cr, "No matching processes", 12, 8, "DejaVu Sans 9", theme::muted);
+    return false;
+  }
+  for (int i = i0; i < i1; ++i) {
+    const FlatProc& flat = host_->rows_[static_cast<std::size_t>(i)];
+    const Proc& proc = host_->snap_->procs[static_cast<std::size_t>(flat.index)];
+    const double y = i * kRowH;
+    if (proc.pid == host_->selected_pid_) {
+      cr->set_source_rgb(theme::select.r, theme::select.g, theme::select.b);
+      cr->rectangle(0, y, W, kRowH);
+      cr->fill();
+    } else if (i % 2 == 1) {
+      cr->set_source_rgba(1, 1, 1, 0.015);
+      cr->rectangle(0, y, W, kRowH);
+      cr->fill();
+    }
+    const double ty = y + 3;
+    if (c.expanded) {
+      show_text(*this, cr, std::to_string(proc.pid), c.x_pid, ty, "DejaVu Sans Mono 8", theme::muted,
+                Align::Left, c.w_pid);
+      show_text(*this, cr, proc.user, c.x_user, ty, "DejaVu Sans Mono 8", theme::muted, Align::Left,
+                c.w_user);
+    }
+    double name_x = c.x_cmd;
+    if (!flat.prefix.empty()) {
+      const int tw =
+          show_text(*this, cr, flat.prefix, name_x, ty, "DejaVu Sans Mono 8", theme::muted);
+      name_x += tw;
+    }
+    const double name_w = std::max(8.0, c.x_cmd + c.w_cmd - name_x);
+    show_text(*this, cr, proc.name, name_x, ty, "DejaVu Sans Mono 8", theme::text, Align::Left, name_w);
+
+    if (c.expanded && c.w_cpu > 60) {
+      const double pct = std::max(0.0, std::min(100.0, proc.cpu)) / 100.0;
+      const double bw = 30;
+      const double bh = 6;
+      const double bx = c.x_cpu;
+      const double by = y + (kRowH - bh) / 2.0;
+      cr->rectangle(bx, by, bw, bh);
+      cr->set_source_rgba(theme::green.r, theme::green.g, theme::green.b, 0.12);
+      cr->fill();
+      const Rgb bar = proc.cpu >= 80 ? theme::amber : theme::green;
+      cr->rectangle(bx, by, bw * pct, bh);
+      cr->set_source_rgb(bar.r, bar.g, bar.b);
+      cr->fill();
+    }
+    const Rgb cpu_color = proc.cpu >= 80 ? theme::amber : theme::green;
+    show_text(*this, cr, format_cpu_cell(proc.cpu), c.x_cpu + c.w_cpu - 2, ty, "DejaVu Sans Mono 8",
+              cpu_color, Align::Right);
+    show_text(*this, cr, format_bytes(static_cast<double>(proc.rss_bytes)), c.x_mem + c.w_mem - 2, ty,
+              "DejaVu Sans Mono 8", theme::magenta, Align::Right);
+    if (c.expanded) {
+      show_text(*this, cr, "—", c.x_net + c.w_net - 2, ty, "DejaVu Sans Mono 8", theme::muted,
+                Align::Right);
+    }
+  }
+  return false;
+}
+
+bool ProcessPage::Impl::List::on_button_press_event(GdkEventButton* event) {
+  grab_focus();
+  if (!host_->snap_ || event->button != 1) return true;
+  const int row = static_cast<int>(event->y / kRowH);
+  if (row >= 0 && row < static_cast<int>(host_->rows_.size())) host_->move_sel(row);
+  return true;
+}
+
+bool ProcessPage::Impl::List::on_key_press_event(GdkEventKey* event) {
+  if (host_->rows_.empty()) return false;
+  int index = host_->selected_index();
+  int jump = 8;
+  if (host_->adj_) jump = std::max(1, static_cast<int>(host_->adj_->get_page_size() / kRowH) - 1);
+  if (event->keyval == GDK_KEY_Up) {
+    host_->move_sel(index < 0 ? 0 : index - 1);
+    return true;
+  }
+  if (event->keyval == GDK_KEY_Down) {
+    host_->move_sel(index < 0 ? 0 : index + 1);
+    return true;
+  }
+  if (event->keyval == GDK_KEY_Home) {
+    host_->move_sel(0);
+    return true;
+  }
+  if (event->keyval == GDK_KEY_End) {
+    host_->move_sel(static_cast<int>(host_->rows_.size()) - 1);
+    return true;
+  }
+  if (event->keyval == GDK_KEY_Page_Down) {
+    host_->move_sel(index < 0 ? 0 : index + jump);
+    return true;
+  }
+  if (event->keyval == GDK_KEY_Page_Up) {
+    host_->move_sel(index < 0 ? 0 : index - jump);
+    return true;
+  }
+  return false;
+}
+
+ProcessPage::ProcessPage(const Settings& settings) : impl_(std::make_unique<Impl>(*this, settings)) {}
+
+ProcessPage::~ProcessPage() = default;
+
+void ProcessPage::on_map() {
+  Gtk::EventBox::on_map();
+  if (impl_->dirty_) impl_->rebuild();
+  if (!impl_->filter_.has_focus()) impl_->list_.grab_focus();
+}
+
+void ProcessPage::set_snapshot(const Snapshot* snap, bool expanded) {
+  impl_->snap_ = snap;
+  impl_->expanded_ = expanded;
+  impl_->dirty_ = true;
+  impl_->style_mode();
+  if (get_mapped()) impl_->rebuild();
+}
+
+void ProcessPage::set_expanded(bool expanded) {
+  if (impl_->expanded_ == expanded) return;
+  impl_->expanded_ = expanded;
+  impl_->dirty_ = true;
+  impl_->style_mode();
+  if (get_mapped()) impl_->rebuild();
+}
+
+const Proc* ProcessPage::selected() const { return impl_->selected_proc(); }
+
+bool ProcessPage::tree() const { return impl_->tree_; }
+
+SortKey ProcessPage::sort_key() const { return impl_->sort_; }
+
+bool ProcessPage::sort_desc() const { return impl_->desc_; }
+
+void ProcessPage::focus_filter() { impl_->filter_.grab_focus(); }
+
+sigc::signal<void>& ProcessPage::signal_end_task() { return impl_->end_signal_; }
+
+sigc::signal<void, int>& ProcessPage::signal_renice() { return impl_->renice_signal_; }
+
+sigc::signal<void>& ProcessPage::signal_prefs() { return impl_->prefs_signal_; }
+
+}  // namespace lsm
