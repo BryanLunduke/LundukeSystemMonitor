@@ -1,3 +1,11 @@
+lunduke-system-monitor (0.3.4-1) unstable; urgency=medium
+
+  * Compact pages no longer walk /proc for a process count they do not show.
+    The first sample starts during window setup so readings are not delayed
+    until after the window is mapped. Startup timing reports both moments.
+
+ -- LCOS <lcos@lunduke.com>  Wed, 16 Dec 2026 11:00:00 +0000
+
 lunduke-system-monitor (0.3.3-1) unstable; urgency=medium
 
   * A page opened after a lighter sample waits for fresh data, so command

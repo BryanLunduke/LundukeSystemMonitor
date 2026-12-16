@@ -348,6 +348,11 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
 
   snap.process_detail = static_cast<int>(opt.processes);
   snap.processes_detailed = opt.processes == ProcessDetail::Full;
+  if (opt.processes == ProcessDetail::None) {
+    snap.process_count = 0;
+    snap.thread_count = 0;
+    return snap;
+  }
   std::unordered_map<int, std::size_t> prev_index;
   if (prev && prev->procs.size() > 8) {
     prev_index.reserve(prev->procs.size());

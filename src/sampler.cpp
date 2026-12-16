@@ -49,7 +49,7 @@ void Sampler::set_paused(bool paused) {
 }
 
 bool Sampler::set_detail(int detail) {
-  if (detail < 0) detail = 0;
+  if (detail < -1) detail = -1;
   if (detail > 2) detail = 2;
   const int previous = detail_.exchange(detail);
   if (previous == detail) return false;
@@ -82,8 +82,10 @@ void Sampler::run() {
     SampleOptions opt;
     const int my_kick = kick_.load();
     const int detail = detail_.load();
-    opt.processes = detail >= 2 ? ProcessDetail::Full : detail == 1 ? ProcessDetail::Resident
-                                                                     : ProcessDetail::Counts;
+    opt.processes = detail >= 2 ? ProcessDetail::Full
+                    : detail == 1 ? ProcessDetail::Resident
+                    : detail == 0 ? ProcessDetail::Counts
+                                  : ProcessDetail::None;
     opt.cache = opt.processes == ProcessDetail::Full ? &proc_cache_ : nullptr;
     opt.slow = !have_slow_ || started - last_slow_ >= std::chrono::seconds(5);
     Snapshot snap = sample_once("/proc", "/sys", have ? &prev : nullptr, opt);
