@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 LCOS <lcos@lunduke.com>
 
+#include "args.hpp"
 #include "format.hpp"
 #include "parse.hpp"
 #include "version.hpp"
@@ -134,18 +135,6 @@ bool logic_ok() {
   return true;
 }
 
-bool parse_geom(const std::string& text, int& w, int& h) {
-  const auto x = text.find('x');
-  if (x == std::string::npos || x == 0) return false;
-  try {
-    w = std::stoi(text.substr(0, x));
-    h = std::stoi(text.substr(x + 1));
-  } catch (...) {
-    return false;
-  }
-  return w >= 320 && h >= 240 && w <= 4000 && h <= 3000;
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -162,65 +151,36 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  bool self_test = false;
-  bool timing = g_getenv("LUNDUKE_SYSMON_TIMING") != nullptr;
-  int geom_w = -1;
-  int geom_h = -1;
-  int interval = -1;
-  std::string page;
+  const lsm::ProgramArgs parsed = lsm::parse_program_args(argc, argv);
+  if (!parsed.ok) {
+    std::cerr << parsed.message << "\n";
+    return 2;
+  }
+  if (parsed.version) {
+    std::cout << LSM_VERSION << "\n";
+    return 0;
+  }
+  if (parsed.help) {
+    std::cout << "lunduke-system-monitor " << LSM_VERSION
+              << "\nA system monitor for LCOS.\n\n"
+                 "  --version\n  --help\n"
+                 "  --page NAME, --page=NAME\n"
+                 "  --geometry WxH, --geometry=WxH\n"
+                 "  --interval-ms N, --interval-ms=N\n"
+                 "  --self-test\n"
+                 "  GTK options such as --display, --name, --class, --sync,\n"
+                 "  --gtk-module, --gdk-debug, and --disable-crash-handler\n";
+    return 0;
+  }
+  const bool self_test = parsed.self_test;
+  const bool timing = parsed.startup_timing || g_getenv("LUNDUKE_SYSMON_TIMING") != nullptr;
+
+  std::vector<std::string> gtk_tokens = parsed.gtk;
   std::vector<char*> forwarded;
   forwarded.push_back(argv[0]);
-  for (int i = 1; i < argc; ++i) {
-    const std::string arg = argv[i];
-    if (arg == "--self-test") self_test = true;
-    else if (arg == "--version") {
-      std::cout << LSM_VERSION << "\n";
-      return 0;
-    } else if (arg == "--help") {
-      std::cout << "lunduke-system-monitor " << LSM_VERSION
-                << "\nA system monitor for LCOS.\n\n"
-                   "  --version\n  --help\n  --page overview|cpu|memory|network|processes\n"
-                   "  --geometry WxH\n  --interval-ms N\n  --self-test\n";
-      return 0;
-    } else if (arg == "--page") {
-      if (i + 1 >= argc || argv[i + 1][0] == '-') {
-        std::cerr << "page looks like overview\n";
-        return 2;
-      }
-      page = argv[++i];
-    } else if (arg == "--geometry") {
-      if (i + 1 >= argc || !parse_geom(argv[i + 1], geom_w, geom_h)) {
-        std::cerr << "geometry looks like 480x400\n";
-        return 2;
-      }
-      ++i;
-    } else if (arg == "--interval-ms") {
-      if (i + 1 >= argc) {
-        std::cerr << "interval looks like 1000\n";
-        return 2;
-      }
-      try {
-        interval = std::stoi(argv[++i]);
-      } catch (const std::exception&) {
-        std::cerr << "interval looks like 1000\n";
-        return 2;
-      }
-    } else if (arg == "--startup-timing") timing = true;
-    else if (arg == "--display") {
-      // GTK still has to see the display name. Every other unknown flag
-      // used to be ignored and the window opened anyway.
-      if (i + 1 >= argc || argv[i + 1][0] == '-') {
-        std::cerr << "unknown option " << arg << "\n";
-        return 2;
-      }
-      forwarded.push_back(argv[i]);
-      forwarded.push_back(argv[++i]);
-    } else if (!arg.empty() && arg[0] == '-') {
-      std::cerr << "unknown option " << arg << "\n";
-      return 2;
-    } else forwarded.push_back(argv[i]);
+  for (std::string& token : gtk_tokens) {
+    forwarded.push_back(token.empty() ? const_cast<char*>(token.c_str()) : &token[0]);
   }
-
   int count = static_cast<int>(forwarded.size());
   char** args = forwarded.data();
   Gtk::Main kit(count, args);
@@ -238,12 +198,12 @@ int main(int argc, char** argv) {
 
   lsm::Settings settings;
   settings.load();
-  if (geom_w > 0) {
-    settings.width = geom_w;
-    settings.height = geom_h;
+  if (parsed.width > 0) {
+    settings.width = parsed.width;
+    settings.height = parsed.height;
   }
-  if (!page.empty()) settings.page = lsm::page_from_id(page);
-  if (interval > 0) settings.interval_ms = interval;
+  if (!parsed.page.empty()) settings.page = lsm::page_from_id(parsed.page);
+  if (parsed.interval_ms > 0) settings.interval_ms = parsed.interval_ms;
 
   lsm::MainWindow window(settings);
   if (timing) {

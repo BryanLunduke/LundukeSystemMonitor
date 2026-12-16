@@ -2,6 +2,7 @@
 // Copyright (C) 2026 LCOS <lcos@lunduke.com>
 
 #include "actions.hpp"
+#include "args.hpp"
 #include "format.hpp"
 #include "parse.hpp"
 #include "sample.hpp"
@@ -659,6 +660,58 @@ int main() {
     lsm::Snapshot warmed = lsm::sample_once(proc, sys, &execed, refresh);
     CHECK(std::fabs(warmed.temp_c - 61.0) < 0.1);
   }
+
+  auto run_args = [](const std::vector<const char*>& words) {
+    std::vector<char*> argv;
+    argv.push_back(const_cast<char*>("lunduke-system-monitor"));
+    for (const char* word : words) argv.push_back(const_cast<char*>(word));
+    return lsm::parse_program_args(static_cast<int>(argv.size()), argv.data());
+  };
+  {
+    const lsm::ProgramArgs args = run_args({"--page=cpu", "--geometry=800x600", "--interval-ms=2500"});
+    CHECK(args.ok);
+    CHECK(args.page == "cpu");
+    CHECK(args.width == 800);
+    CHECK(args.height == 600);
+    CHECK(args.interval_ms == 2500);
+  }
+  {
+    const lsm::ProgramArgs args = run_args({"--page", "memory", "--geometry", "640x480"});
+    CHECK(args.ok);
+    CHECK(args.page == "memory");
+    CHECK(args.width == 640);
+    CHECK(args.height == 480);
+  }
+  CHECK(!run_args({"--page"}).ok);
+  CHECK(!run_args({"--page="}).ok);
+  CHECK(!run_args({"--geometry"}).ok);
+  CHECK(!run_args({"--geometry=10x10"}).ok);
+  CHECK(!run_args({"--geometry=800x600extra"}).ok);
+  CHECK(!run_args({"--interval-ms"}).ok);
+  CHECK(!run_args({"--interval-ms=fast"}).ok);
+  CHECK(!run_args({"-"}).ok);
+  CHECK(!run_args({"--not-an-option"}).ok);
+  {
+    const lsm::ProgramArgs args = run_args({"--display=:99", "--name=Lsm", "--sync", "notes.txt"});
+    CHECK(args.ok);
+    CHECK(args.gtk.size() == 4);
+    CHECK(args.gtk[0] == "--display=:99");
+    CHECK(args.gtk[1] == "--name=Lsm");
+    CHECK(args.gtk[2] == "--sync");
+    CHECK(args.gtk[3] == "notes.txt");
+  }
+  {
+    const lsm::ProgramArgs args = run_args({"--class", "LsmClass", "--gtk-module", "gail", "--gdk-debug=events"});
+    CHECK(args.ok);
+    CHECK(args.gtk.size() == 5);
+    CHECK(args.gtk[0] == "--class");
+    CHECK(args.gtk[1] == "LsmClass");
+    CHECK(args.gtk[2] == "--gtk-module");
+    CHECK(args.gtk[3] == "gail");
+    CHECK(args.gtk[4] == "--gdk-debug=events");
+  }
+  CHECK(run_args({"--g-fatal-warnings"}).ok);
+  CHECK(run_args({"--disable-crash-handler"}).ok);
 
   if (failures) {
     std::cerr << failures << " checks failed\n";

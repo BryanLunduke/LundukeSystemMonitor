@@ -1,3 +1,11 @@
+lunduke-system-monitor (0.3.12-1) unstable; urgency=medium
+
+  * --page=NAME and --geometry=WxH set the page and the size.
+  * Standard GTK options such as --display, --name, --class, and --sync
+    are passed through again. An unknown option still exits.
+
+ -- LCOS <lcos@lunduke.com>  Wed, 16 Dec 2026 15:30:00 +0000
+
 lunduke-system-monitor (0.3.11-1) unstable; urgency=medium
 
   * A missing --page or --geometry value, and an unknown option, print

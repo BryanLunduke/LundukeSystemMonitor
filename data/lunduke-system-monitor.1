@@ -51,12 +51,30 @@ top-talkers panel therefore show an em dash.
 .TP
 .B \-\-page \fIname\fR
 Open overview, cpu, memory, network, or processes.
+\-\-page=\fIname\fR is the same option.
+A missing name is an error.
 .TP
 .B \-\-geometry \fIWxH\fR
 Set the initial window size, for example 800x600.
+\-\-geometry=\fIWxH\fR is the same option.
+A missing or invalid size is an error.
 .TP
 .B \-\-interval-ms \fIN\fR
 Sampling interval in milliseconds, from 200 to 30000.
+\-\-interval-ms=\fIN\fR is the same option.
+A missing or non-numeric value is an error.
+.PP
+Standard GTK options are passed through, including
+.BR \-\-display ,
+.BR \-\-name ,
+.BR \-\-class ,
+.BR \-\-sync ,
+.BR \-\-gtk-module ,
+.BR \-\-gdk-debug ,
+and
+.BR \-\-disable-crash-handler ,
+either as \-\-opt \fIvalue\fR or as \-\-opt=\fIvalue\fR.
+Any other option is an error.
 .SH FILES
 .TP
 .I ~/.config/lunduke-system-monitor/settings.ini
