@@ -66,7 +66,30 @@ bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   }
   chrome_.paint(cr);
   std::string heading = "NETWORK";
-  if (snap_ && !snap_->primary_iface.empty()) heading += "   " + snap_->primary_iface;
+  if (snap_ && !snap_->primary_iface.empty()) {
+    const std::string full = heading + "   " + snap_->primary_iface;
+    // The receive rate is anchored 130px from the right. On the usual page
+    // the name fits beside it. At the smallest window the two meet, so the
+    // name stays in the interface list instead of running through the rate.
+    bool fits = true;
+    if (snap_->has_delta) {
+      auto px = [this](const std::string& text, const char* font) {
+        auto layout = create_pango_layout(text);
+        design_text_resolution(layout);
+        layout->set_font_description(Pango::FontDescription(font));
+        int tw = 0;
+        int th = 0;
+        layout->get_pixel_size(tw, th);
+        return tw;
+      };
+      const std::string down = std::string("↓ ") + format_rate(snap_->rx_bps);
+      const int down_w = px(down, "DejaVu Sans Mono Bold 10");
+      const double down_left = graph.x + graph.w - 130 - down_w;
+      const int head_w = px(full, "DejaVu Sans Bold 11");
+      fits = graph.x + 10 + head_w + 12 < down_left;
+    }
+    if (fits) heading = full;
+  }
   show_text(*this, cr, heading, graph.x + 10, graph.y + 6, "DejaVu Sans Bold 11", theme::cyan);
   if (snap_ && snap_->has_delta) {
     const std::string down = std::string("↓ ") + format_rate(snap_->rx_bps);

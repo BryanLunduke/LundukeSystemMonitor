@@ -1,3 +1,10 @@
+lunduke-system-monitor (0.3.14-1) unstable; urgency=medium
+
+  * On a very small window the network name no longer runs through the
+    receive rate. The usual page still shows the name beside the rate.
+
+ -- LCOS <lcos@lunduke.com>  Wed, 16 Dec 2026 17:15:00 +0000
+
 lunduke-system-monitor (0.3.13-1) unstable; urgency=medium
 
   * Disk read and write rates in Copy and Save Snapshot use the time since
