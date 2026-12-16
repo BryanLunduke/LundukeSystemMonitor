@@ -31,9 +31,9 @@ void triangle(const Cairo::RefPtr<Cairo::Context>& cr, double x, double y, bool 
 }  // namespace
 
 bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
-  const double W = get_allocated_width();
-  const double H = get_allocated_height();
-  paint_bg(cr, W, H);
+  const gint64 t0 = g_get_monotonic_time();
+  const int W = std::max(1, get_allocated_width());
+  const int H = std::max(1, get_allocated_height());
   const double m = 8;
   const double side = expanded_ ? std::min(280.0, (W - 2 * m) * 0.36) : 0;
   const double gap = side > 0 ? 8 : 0;
@@ -41,8 +41,30 @@ bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   const double graph_h = std::max(90.0, (H - 2 * m - 6) * 0.58);
   const Rect graph{m, m, left_w, graph_h};
   const Rect ifaces{m, m + graph_h + 6, left_w, H - m - (m + graph_h + 6)};
-
-  draw_panel(cr, graph, theme::cyan);
+  Rect g{graph.x + 8, graph.y + 30, graph.w - 16, graph.h - 52};
+  if (g.h < 8) g.h = 8;
+  if (Cairo::RefPtr<Cairo::Context> off = chrome_.begin(W, H, expanded_ ? 1 : 0)) {
+    paint_bg(off, W, H);
+    draw_panel(off, graph, theme::cyan);
+    draw_grid(off, g, theme::cyan);
+    triangle(off, graph.x + 12, graph.y + graph.h - 16, true, theme::cyan);
+    show_text(*this, off, "receive", graph.x + 24, graph.y + graph.h - 18, "DejaVu Sans 8", theme::cyan);
+    triangle(off, graph.x + 84, graph.y + graph.h - 16, false, theme::magenta);
+    show_text(*this, off, "send", graph.x + 96, graph.y + graph.h - 18, "DejaVu Sans 8", theme::magenta);
+    if (ifaces.h > 20) {
+      draw_panel(off, ifaces, theme::cyan);
+      show_text(*this, off, "INTERFACES", ifaces.x + 10, ifaces.y + 6, "DejaVu Sans Bold 9", theme::cyan);
+    }
+    if (side > 40) {
+      const Rect talk{m + left_w + gap, m, side, H - 2 * m};
+      draw_panel(off, talk, theme::cyan);
+      show_text(*this, off, "TOP TALKERS", talk.x + 10, talk.y + 8, "DejaVu Sans Bold 9", theme::cyan);
+      show_text(*this, off, "PROCESS", talk.x + 10, talk.y + 30, "DejaVu Sans 8", theme::muted);
+      show_text(*this, off, "RX", talk.x + talk.w - 78, talk.y + 30, "DejaVu Sans 8", theme::muted, Align::Right);
+      show_text(*this, off, "TX", talk.x + talk.w - 10, talk.y + 30, "DejaVu Sans 8", theme::muted, Align::Right);
+    }
+  }
+  chrome_.paint(cr);
   std::string heading = "NETWORK";
   if (snap_ && !snap_->primary_iface.empty()) heading += "   " + snap_->primary_iface;
   show_text(*this, cr, heading, graph.x + 10, graph.y + 6, "DejaVu Sans Bold 11", theme::cyan);
@@ -54,15 +76,7 @@ bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     show_text(*this, cr, down, graph.x + graph.w - 130, graph.y + 8, "DejaVu Sans Mono Bold 10", theme::cyan,
               Align::Right);
   }
-  Rect g{graph.x + 8, graph.y + 30, graph.w - 16, graph.h - 52};
-  if (g.h < 8) g.h = 8;
-  draw_grid(cr, g, theme::cyan);
-  if (hist_) stroke_mirror(cr, g, hist_->rx, hist_->tx, theme::cyan, theme::magenta);
-  draw_sweep(cr, g, sweep(), theme::cyan);
-  triangle(cr, graph.x + 12, graph.y + graph.h - 16, true, theme::cyan);
-  show_text(*this, cr, "receive", graph.x + 24, graph.y + graph.h - 18, "DejaVu Sans 8", theme::cyan);
-  triangle(cr, graph.x + 84, graph.y + graph.h - 16, false, theme::magenta);
-  show_text(*this, cr, "send", graph.x + 96, graph.y + graph.h - 18, "DejaVu Sans 8", theme::magenta);
+  if (hist_) stroke_mirror(cr, g, hist_->rx, hist_->tx, theme::cyan, theme::magenta, History::cap);
   if (snap_) {
     const std::string session = "session  ↓ " + format_bytes(static_cast<double>(snap_->session_rx)) +
                                 "   ↑ " + format_bytes(static_cast<double>(snap_->session_tx));
@@ -71,8 +85,6 @@ bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   }
 
   if (ifaces.h > 20) {
-    draw_panel(cr, ifaces, theme::cyan);
-    show_text(*this, cr, "INTERFACES", ifaces.x + 10, ifaces.y + 6, "DejaVu Sans Bold 9", theme::cyan);
     double y = ifaces.y + 28;
     int shown = 0;
     if (snap_) {
@@ -114,11 +126,6 @@ bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
 
   if (side > 40) {
     const Rect talk{m + left_w + gap, m, side, H - 2 * m};
-    draw_panel(cr, talk, theme::cyan);
-    show_text(*this, cr, "TOP TALKERS", talk.x + 10, talk.y + 8, "DejaVu Sans Bold 9", theme::cyan);
-    show_text(*this, cr, "PROCESS", talk.x + 10, talk.y + 30, "DejaVu Sans 8", theme::muted);
-    show_text(*this, cr, "RX", talk.x + talk.w - 78, talk.y + 30, "DejaVu Sans 8", theme::muted, Align::Right);
-    show_text(*this, cr, "TX", talk.x + talk.w - 10, talk.y + 30, "DejaVu Sans 8", theme::muted, Align::Right);
     // Per-process byte rates need a privileged packet counter (or root). Matching
     // /proc/net/tcp inodes to sockets would only show who is connected, and reading
     // every fd is expensive, so the column stays an em dash.
@@ -131,6 +138,7 @@ bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     show_text(*this, cr, "—", talk.x + talk.w - 10, talk.y + 100, "DejaVu Sans Mono 9", theme::magenta,
               Align::Right);
   }
+  log_frame("network", t0);
   return false;
 }
 

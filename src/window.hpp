@@ -90,7 +90,6 @@ class MainWindow : public Gtk::Window {
   Sampler sampler_;
   Snapshot snap_;
   History hist_;
-  History view_;
   Page page_ = Page::Overview;
   bool expanded_ = false;
   bool closing_ = false;

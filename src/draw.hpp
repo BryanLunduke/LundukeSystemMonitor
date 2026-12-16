@@ -4,6 +4,8 @@
 #pragma once
 
 #include <cairomm/context.h>
+#include <cairomm/surface.h>
+#include <glib.h>
 #include <gtkmm/widget.h>
 
 #include <string>
@@ -56,15 +58,28 @@ inline Rgb mix_rgb(Rgb a, Rgb b, double t) {
   return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
 }
 
-// fill draws a translucent area down to the baseline so the level is obvious.
-// A bright dot marks the newest sample.
+// slots is the history length the x axis represents. Samples sit on that
+// fixed clock, newest at the right, so a short history is not stretched
+// into a diagonal across the whole graph. fill paints under the line.
 void stroke_series(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
                    const std::vector<double>& values, double ymin, double ymax, Rgb color,
-                   double width, bool dashed, bool fill = false);
+                   double width, bool dashed, bool fill, int slots);
 void stroke_mirror(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect,
                    const std::vector<double>& above, const std::vector<double>& below, Rgb above_color,
-                   Rgb below_color);
-void draw_sweep(const Cairo::RefPtr<Cairo::Context>& cr, Rect rect, double sweep, Rgb color);
+                   Rgb below_color, int slots);
+
+struct FrameCache {
+  Cairo::RefPtr<Cairo::ImageSurface> surface;
+  int w = 0;
+  int h = 0;
+  int key = 0;
+  // Returns a context when the cache must be rebuilt. Empty when it still fits.
+  // key distinguishes layouts that share a size, such as compact versus wide.
+  Cairo::RefPtr<Cairo::Context> begin(int width, int height, int variant);
+  void paint(const Cairo::RefPtr<Cairo::Context>& cr) const;
+};
+
+void log_frame(const char* page, gint64 started_us);
 
 int show_text(Gtk::Widget& widget, const Cairo::RefPtr<Cairo::Context>& cr, const std::string& text,
               double x, double y, const std::string& font, Rgb color, Align align = Align::Left,

@@ -98,9 +98,9 @@ void draw_parts(const Cairo::RefPtr<Cairo::Context>& cr, Gtk::Widget& widget, Re
 }  // namespace
 
 bool MemoryPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
-  const double W = get_allocated_width();
-  const double H = get_allocated_height();
-  paint_bg(cr, W, H);
+  const gint64 t0 = g_get_monotonic_time();
+  const int W = std::max(1, get_allocated_width());
+  const int H = std::max(1, get_allocated_height());
   const double m = 8;
   const double side = expanded_ ? std::min(280.0, (W - 2 * m) * 0.36) : 0;
   const double gap = side > 0 ? 8 : 0;
@@ -108,8 +108,29 @@ bool MemoryPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   const double graph_h = std::max(90.0, (H - 2 * m - 6) * 0.60);
   const Rect graph{m, m, left_w, graph_h};
   const Rect parts{m, m + graph_h + 6, left_w, H - m - (m + graph_h + 6)};
-  draw_panel(cr, graph, theme::magenta);
-  show_text(*this, cr, "MEMORY", graph.x + 10, graph.y + 6, "DejaVu Sans Bold 11", theme::magenta);
+  Rect g{graph.x + 8, graph.y + 30, graph.w - 16, graph.h - 52};
+  if (g.h < 8) g.h = 8;
+  if (Cairo::RefPtr<Cairo::Context> off = chrome_.begin(W, H, expanded_ ? 1 : 0)) {
+    paint_bg(off, W, H);
+    draw_panel(off, graph, theme::magenta);
+    draw_grid(off, g, theme::magenta);
+    show_text(*this, off, "MEMORY", graph.x + 10, graph.y + 6, "DejaVu Sans Bold 11", theme::magenta);
+    if (parts.h > 24) {
+      draw_panel(off, parts, theme::magenta);
+      show_text(*this, off, "BREAKDOWN", parts.x + 10, parts.y + 6, "DejaVu Sans Bold 9", theme::magenta);
+      show_text(*this, off, "GB", parts.x + parts.w - 10, parts.y + 7, "DejaVu Sans 8", theme::muted,
+                Align::Right);
+    }
+    if (side > 40) {
+      const Rect users{m + left_w + gap, m, side, H - 2 * m};
+      draw_panel(off, users, theme::magenta);
+      show_text(*this, off, "BIGGEST USERS", users.x + 10, users.y + 8, "DejaVu Sans Bold 9", theme::magenta);
+      show_text(*this, off, "MEMORY", users.x + users.w - 10, users.y + 28, "DejaVu Sans 8", theme::muted,
+                Align::Right);
+      show_text(*this, off, "PROCESS", users.x + 10, users.y + 28, "DejaVu Sans 8", theme::muted);
+    }
+  }
+  chrome_.paint(cr);
   if (snap_ && snap_->mem_total > 0) {
     const uint64_t used =
         snap_->mem_available <= snap_->mem_total ? snap_->mem_total - snap_->mem_available : 0;
@@ -124,16 +145,11 @@ bool MemoryPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     show_text(*this, cr, used_s, right - total_w - 8, graph.y + 4, "DejaVu Sans Mono Bold 16", used_color,
               Align::Right);
   }
-  Rect g{graph.x + 8, graph.y + 30, graph.w - 16, graph.h - 52};
-  if (g.h < 8) g.h = 8;
-  draw_grid(cr, g, theme::magenta);
   if (hist_) {
     // Dashed line is used+cache, which sits above the solid used line. The fill
-    // under the solid line is the 0–100% used level (about 70% when the
-    // headline says 70%).
-    stroke_series(cr, g, hist_->mem_plus, 0, 1, theme::purple, 1.3, true, false);
-    stroke_series(cr, g, hist_->mem, 0, 1, theme::magenta, 1.6, false, true);
-    draw_sweep(cr, g, sweep(), theme::magenta);
+    // under the solid line is the 0–100% used level.
+    stroke_series(cr, g, hist_->mem_plus, 0, 1, theme::purple, 1.3, true, false, History::cap);
+    stroke_series(cr, g, hist_->mem, 0, 1, theme::magenta, 1.6, false, true, History::cap);
   }
   if (snap_) {
     const uint64_t avail = snap_->mem_available;
@@ -146,24 +162,13 @@ bool MemoryPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
               graph.y + graph.h - 18, "DejaVu Sans 8", theme::muted, Align::Right);
   }
 
-  if (parts.h > 24) {
-    draw_panel(cr, parts, theme::magenta);
-    show_text(*this, cr, "BREAKDOWN", parts.x + 10, parts.y + 6, "DejaVu Sans Bold 9", theme::magenta);
-    show_text(*this, cr, "GB", parts.x + parts.w - 10, parts.y + 7, "DejaVu Sans 8", theme::muted,
-              Align::Right);
-    if (snap_) {
-      Rect bar{parts.x + 10, parts.y + 26, parts.w - 20, parts.h - 32};
-      draw_parts(cr, *this, bar, snap_->mem);
-    }
+  if (parts.h > 24 && snap_) {
+    Rect bar{parts.x + 10, parts.y + 26, parts.w - 20, parts.h - 32};
+    draw_parts(cr, *this, bar, snap_->mem);
   }
 
   if (side > 40) {
     const Rect users{m + left_w + gap, m, side, H - 2 * m};
-    draw_panel(cr, users, theme::magenta);
-    show_text(*this, cr, "BIGGEST USERS", users.x + 10, users.y + 8, "DejaVu Sans Bold 9", theme::magenta);
-    show_text(*this, cr, "MEMORY", users.x + users.w - 10, users.y + 28, "DejaVu Sans 8", theme::muted,
-              Align::Right);
-    show_text(*this, cr, "PROCESS", users.x + 10, users.y + 28, "DejaVu Sans 8", theme::muted);
     std::vector<const Proc*> top;
     if (snap_) {
       for (const Proc& proc : snap_->procs) {
@@ -188,6 +193,7 @@ bool MemoryPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
       y += 18;
     }
   }
+  log_frame("memory", t0);
   return false;
 }
 

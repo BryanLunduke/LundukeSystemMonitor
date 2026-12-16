@@ -80,7 +80,7 @@ void draw_leds(const Cairo::RefPtr<Cairo::Context>& cr, Gtk::Widget& widget, Rec
     }
     if (bw >= 10) {
       char buf[16];
-      std::snprintf(buf, sizeof buf, "%.0f", pct);
+      std::snprintf(buf, sizeof buf, "%.0f%%", pct);
       show_text(widget, cr, buf, x + bw / 2.0, stack_top + stack_h + 2, "DejaVu Sans Mono 7", theme::green,
                 Align::Center);
     }
@@ -102,7 +102,8 @@ bool CpuPage::ease_cores() {
   bool moving = false;
   for (std::size_t i = 0; i < target.size(); ++i) {
     const double d = target[i] - shown_cores_[i];
-    if (std::fabs(d) > 0.6) {
+    // Ignore sub-percent jitter so an idle machine does not keep a timer running.
+    if (std::fabs(d) > 3.0) {
       shown_cores_[i] += d * 0.45;
       moving = true;
     } else {
@@ -113,16 +114,41 @@ bool CpuPage::ease_cores() {
 }
 
 bool CpuPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
-  const double W = get_allocated_width();
-  const double H = get_allocated_height();
-  paint_bg(cr, W, H);
+  const gint64 t0 = g_get_monotonic_time();
+  const int W = std::max(1, get_allocated_width());
+  const int H = std::max(1, get_allocated_height());
   const double m = 8;
   const double gap = 6;
   const double graph_h = std::max(80.0, (H - 2 * m - gap) * 0.48);
   const Rect top{m, m, W - 2 * m, graph_h};
   const Rect cores{m, m + graph_h + gap, W - 2 * m, H - m - (m + graph_h + gap)};
-  draw_panel(cr, top, theme::green);
-  show_text(*this, cr, "CPU", top.x + 10, top.y + 6, "DejaVu Sans Bold 11", theme::green);
+  Rect g{top.x + 8, top.y + 28, top.w - 16, top.h - 48};
+  if (g.h < 10) g.h = 10;
+  if (Cairo::RefPtr<Cairo::Context> off = chrome_.begin(W, H, 0)) {
+    paint_bg(off, W, H);
+    draw_panel(off, top, theme::green);
+    draw_grid(off, g, theme::green);
+    show_text(*this, off, "CPU", top.x + 10, top.y + 6, "DejaVu Sans Bold 11", theme::green);
+    show_text(*this, off, "total", top.x + 28, top.y + top.h - 18, "DejaVu Sans 8", theme::green);
+    off->set_source_rgb(theme::green.r, theme::green.g, theme::green.b);
+    off->set_line_width(2);
+    off->move_to(top.x + 12, top.y + top.h - 12);
+    off->line_to(top.x + 24, top.y + top.h - 12);
+    off->stroke();
+    show_text(*this, off, "kernel", top.x + 92, top.y + top.h - 18, "DejaVu Sans 8", theme::kernel);
+    off->set_source_rgb(theme::kernel.r, theme::kernel.g, theme::kernel.b);
+    off->set_line_width(2);
+    off->move_to(top.x + 76, top.y + top.h - 12);
+    off->line_to(top.x + 88, top.y + top.h - 12);
+    off->stroke();
+    if (cores.h > 20) {
+      draw_panel(off, cores, theme::green);
+      show_text(*this, off, "PER CORE", cores.x + 10, cores.y + 6, "DejaVu Sans Bold 9", theme::green);
+      show_text(*this, off, "% busy", cores.x + cores.w - 10, cores.y + 7, "DejaVu Sans 8", theme::muted,
+                Align::Right);
+    }
+  }
+  chrome_.paint(cr);
   std::string meta = "—";
   if (snap_ && snap_->threads > 0) {
     meta = std::to_string(snap_->threads) + (snap_->threads == 1 ? " thread" : " threads");
@@ -136,26 +162,10 @@ bool CpuPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   show_text(*this, cr, pct, top.x + top.w - 10, top.y + 4, "DejaVu Sans Mono Bold 18", cpu_color,
             Align::Right);
 
-  Rect g{top.x + 8, top.y + 28, top.w - 16, top.h - 48};
-  if (g.h < 10) g.h = 10;
-  draw_grid(cr, g, theme::green);
   if (hist_) {
-    stroke_series(cr, g, hist_->cpu, 0, 1, theme::green, 1.6, false, true);
-    stroke_series(cr, g, hist_->kernel, 0, 1, theme::kernel, 1.2, false, false);
-    draw_sweep(cr, g, sweep(), theme::green);
+    stroke_series(cr, g, hist_->cpu, 0, 1, theme::green, 1.6, false, true, History::cap);
+    stroke_series(cr, g, hist_->kernel, 0, 1, theme::kernel, 1.2, false, false, History::cap);
   }
-  show_text(*this, cr, "total", top.x + 28, top.y + top.h - 18, "DejaVu Sans 8", theme::green);
-  cr->set_source_rgb(theme::green.r, theme::green.g, theme::green.b);
-  cr->set_line_width(2);
-  cr->move_to(top.x + 12, top.y + top.h - 12);
-  cr->line_to(top.x + 24, top.y + top.h - 12);
-  cr->stroke();
-  show_text(*this, cr, "kernel", top.x + 92, top.y + top.h - 18, "DejaVu Sans 8", theme::kernel);
-  cr->set_source_rgb(theme::kernel.r, theme::kernel.g, theme::kernel.b);
-  cr->set_line_width(2);
-  cr->move_to(top.x + 76, top.y + top.h - 12);
-  cr->line_to(top.x + 88, top.y + top.h - 12);
-  cr->stroke();
   if (snap_) {
     std::string foot;
     if (snap_->has_load) foot = "load " + format_load(snap_->load1);
@@ -170,10 +180,6 @@ bool CpuPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   }
 
   if (cores.h > 20) {
-    draw_panel(cr, cores, theme::green);
-    show_text(*this, cr, "PER CORE", cores.x + 10, cores.y + 6, "DejaVu Sans Bold 9", theme::green);
-    show_text(*this, cr, "% busy", cores.x + cores.w - 10, cores.y + 7, "DejaVu Sans 8", theme::muted,
-              Align::Right);
     std::vector<double> bars = shown_cores_;
     if (bars.empty() && snap_) {
       for (std::size_t i = 1; i < snap_->cpus.size(); ++i) bars.push_back(snap_->cpus[i].busy);
@@ -186,6 +192,7 @@ bool CpuPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
       draw_leds(cr, *this, leds, bars);
     }
   }
+  log_frame("cpu", t0);
   return false;
 }
 
