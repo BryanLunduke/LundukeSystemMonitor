@@ -14,6 +14,11 @@
     <binary>lunduke-system-monitor</binary>
   </provides>
   <releases>
+    <release version="0.3.12" date="2026-12-16">
+      <description>
+        <p>--page=NAME and --geometry=WxH work. Standard GTK options such as --display and --sync are passed through again. An unknown option still exits.</p>
+      </description>
+    </release>
     <release version="0.3.11" date="2026-12-16">
       <description>
         <p>A missing page or window size on the command line, and an unknown option, now exit with a message. They used to open the window anyway.</p>
