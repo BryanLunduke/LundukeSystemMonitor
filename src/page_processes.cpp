@@ -224,6 +224,12 @@ void ProcessPage::Impl::build() {
     filter_text_ = filter_.get_text();
     rebuild();
   });
+  filter_.signal_key_press_event().connect([this](GdkEventKey* event) {
+    if (event->keyval != GDK_KEY_Escape) return false;
+    filter_.set_text("");
+    list_.grab_focus();
+    return true;
+  });
   tree_btn_.signal_clicked().connect([this] {
     tree_ = expanded_ ? true : !tree_;
     style_mode();
@@ -552,6 +558,24 @@ bool ProcessPage::Impl::List::on_key_press_event(GdkEventKey* event) {
   }
   if (event->keyval == GDK_KEY_Page_Up) {
     host_->move_sel(index < 0 ? 0 : index - jump);
+    return true;
+  }
+  if (event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter) {
+    host_->end_signal_.emit();
+    return true;
+  }
+  if (event->keyval == GDK_KEY_Escape) {
+    if (!host_->filter_.get_text().empty()) host_->filter_.set_text("");
+    return true;
+  }
+  // A printable key starts the filter, the same as typing into the box.
+  const guint mods = event->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_SUPER_MASK);
+  if (mods == 0 && event->string != nullptr && event->string[0] != '\0' &&
+      event->keyval != GDK_KEY_BackSpace && event->keyval != GDK_KEY_Tab &&
+      event->keyval != GDK_KEY_ISO_Left_Tab) {
+    host_->filter_.grab_focus();
+    host_->filter_.set_text(host_->filter_.get_text() + event->string);
+    host_->filter_.set_position(-1);
     return true;
   }
   return false;
