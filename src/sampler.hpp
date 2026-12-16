@@ -28,9 +28,11 @@ class Sampler {
   void stop();
   void set_interval_ms(int ms);
   void set_paused(bool paused);
-  // 0 counts, 1 resident sizes, 2 full process records. A change wakes the
-  // sampler so the newly visible page does not wait out the interval.
-  void set_detail(int detail);
+  // 0 counts, 1 resident sizes, 2 full process records. Increasing the
+  // detail waits until that sample is published, so a newly shown page does
+  // not draw the previous page's lighter data. Returns true when a fresh
+  // sample was waited for.
+  bool set_detail(int detail);
   Snapshot latest() const;
   Glib::Dispatcher& dispatcher() { return dispatcher_; }
 
@@ -44,6 +46,8 @@ class Sampler {
   std::atomic<int> interval_ms_{1000};
   std::atomic<int> detail_{0};
   std::atomic<int> kick_{0};
+  int done_kick_ = 0;
+  std::condition_variable cv_done_;
   std::atomic<bool> stop_{false};
   std::atomic<bool> paused_{false};
   std::thread thread_;

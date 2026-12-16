@@ -261,9 +261,16 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
 
   parse_netdev(read_file(join_path(proc_root, "net/dev"), 1 << 16), snap.ifaces);
   std::vector<std::pair<std::string, int>> wifi;
+  bool wireless_read = slow;
   if (slow) parse_wireless(read_file(join_path(proc_root, "net/wireless"), 1 << 16), wifi);
   for (Iface& iface : snap.ifaces) {
-    if (slow) {
+    const bool known = !slow && prev && find_iface(prev->ifaces, iface.name) != nullptr;
+    if (!known) {
+      // A new interface cannot wait for the slow refresh or it looks down.
+      if (!wireless_read) {
+        parse_wireless(read_file(join_path(proc_root, "net/wireless"), 1 << 16), wifi);
+        wireless_read = true;
+      }
       const std::string base = join_path(join_path(sys_root, "class/net"), iface.name);
       const std::string state = trim_line(read_file(join_path(base, "operstate"), 64));
       iface.up = state == "up" || state == "unknown";
@@ -339,6 +346,7 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
     snap.temp_c = prev->temp_c;
   }
 
+  snap.process_detail = static_cast<int>(opt.processes);
   snap.processes_detailed = opt.processes == ProcessDetail::Full;
   std::unordered_map<int, std::size_t> prev_index;
   if (prev && prev->procs.size() > 8) {
@@ -437,6 +445,31 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
     }
   }
   snap.process_count = static_cast<int>(snap.procs.size());
+  // Names on the memory page come from the command line of the largest
+  // processes only, so the rest of the scan can stay a stat plus statm.
+  if (opt.processes == ProcessDetail::Resident && !snap.procs.empty()) {
+    std::vector<std::size_t> order(snap.procs.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+      const Proc& pa = snap.procs[a];
+      const Proc& pb = snap.procs[b];
+      if (pa.rss_bytes != pb.rss_bytes) return pa.rss_bytes > pb.rss_bytes;
+      return pa.pid < pb.pid;
+    });
+    const std::size_t n = std::min<std::size_t>(8, order.size());
+    for (std::size_t i = 0; i < n; ++i) {
+      Proc& proc = snap.procs[order[i]];
+      if (proc.rss_bytes == 0) break;
+      std::string cmdline = read_file(join_path(proc_root, std::to_string(proc.pid) + "/cmdline"), 512);
+      for (char& c : cmdline) {
+        if (c == '\0') c = ' ';
+      }
+      while (!cmdline.empty() && cmdline.back() == ' ') cmdline.pop_back();
+      if (cmdline.size() > 180) cmdline.resize(180);
+      proc.cmdline = cmdline;
+      proc.name = display_name(proc.comm, cmdline);
+    }
+  }
   return snap;
 }
 

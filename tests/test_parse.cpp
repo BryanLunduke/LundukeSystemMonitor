@@ -240,6 +240,20 @@ int main() {
   CHECK(light.procs[1].cmdline.empty());
   CHECK(std::fabs(light.mhz - snap.mhz) < 0.1);
   CHECK(std::fabs(light.temp_c - snap.temp_c) < 0.1);
+  CHECK(light.process_detail == 0);
+  lsm::SampleOptions resident;
+  resident.processes = lsm::ProcessDetail::Resident;
+  lsm::Snapshot mem_page = lsm::sample_once(std::string(FIXTURE_DIR) + "/proc",
+                                            std::string(FIXTURE_DIR) + "/sys", &snap, resident);
+  CHECK(mem_page.process_detail == 1);
+  CHECK(!mem_page.processes_detailed);
+  bool biggest_named = false;
+  for (const lsm::Proc& proc : mem_page.procs) {
+    if (proc.pid == 42) {
+      biggest_named = proc.name == "bash" && proc.rss_bytes > 0 && !proc.cmdline.empty();
+    }
+  }
+  CHECK(biggest_named);
   bool saw_bash = false;
   const long page = sysconf(_SC_PAGESIZE);
   for (const lsm::Proc& proc : snap.procs) {
@@ -497,6 +511,80 @@ int main() {
       int status = 0;
       waitpid(child, &status, 0);
     }
+  }
+
+  {
+    const std::string tree = std::string(dir) + "/exec-tree";
+    std::filesystem::remove_all(tree);
+    std::filesystem::copy(std::string(FIXTURE_DIR), tree, std::filesystem::copy_options::recursive);
+    const std::string proc = tree + "/proc";
+    const std::string sys = tree + "/sys";
+    lsm::ProcCache cache;
+    lsm::SampleOptions full;
+    full.cache = &cache;
+    lsm::Snapshot first = lsm::sample_once(proc, sys, nullptr, full);
+    const lsm::Proc* bash = nullptr;
+    for (const lsm::Proc& proc_row : first.procs) {
+      if (proc_row.pid == 42) bash = &proc_row;
+    }
+    CHECK(bash && bash->name == "bash");
+    lsm::Snapshot again = lsm::sample_once(proc, sys, &first, full);
+    const lsm::Proc* still = nullptr;
+    for (const lsm::Proc& proc_row : again.procs) {
+      if (proc_row.pid == 42) still = &proc_row;
+    }
+    CHECK(still && still->name == "bash");
+    {
+      std::ifstream in(proc + "/42/stat");
+      std::string stat((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      in.close();
+      auto at = stat.find("(bash)");
+      CHECK(at != std::string::npos);
+      if (at != std::string::npos) stat.replace(at, 6, "(otherbin)");
+      at = stat.find(" 200 ");
+      CHECK(at != std::string::npos);
+      if (at != std::string::npos) stat.replace(at, 5, " 900 ");
+      std::ofstream out(proc + "/42/stat");
+      out << stat;
+      std::ofstream cmd(proc + "/42/cmdline", std::ios::binary);
+      cmd << "otherbin";
+      cmd.put('\0');
+    }
+    std::filesystem::create_directories(sys + "/class/net/dummy0");
+    {
+      std::ofstream state(sys + "/class/net/dummy0/operstate");
+      state << "up\n";
+      std::ofstream speed(sys + "/class/net/dummy0/speed");
+      speed << "1000\n";
+      std::ifstream devin(proc + "/net/dev");
+      std::string dev((std::istreambuf_iterator<char>(devin)), std::istreambuf_iterator<char>());
+      devin.close();
+      dev += " dummy0: 10 1 0 0 0 0 0 0 10 1 0 0 0 0 0 0\n";
+      std::ofstream devout(proc + "/net/dev");
+      devout << dev;
+      std::ofstream temp(sys + "/class/thermal/thermal_zone0/temp");
+      temp << "61000\n";
+    }
+    lsm::SampleOptions fast;
+    fast.cache = &cache;
+    fast.slow = false;
+    lsm::Snapshot execed = lsm::sample_once(proc, sys, &again, fast);
+    const lsm::Proc* renamed = nullptr;
+    bool dummy_up = false;
+    for (const lsm::Proc& proc_row : execed.procs) {
+      if (proc_row.pid == 42) renamed = &proc_row;
+    }
+    for (const lsm::Iface& iface : execed.ifaces) {
+      if (iface.name == "dummy0") dummy_up = iface.up && iface.speed_mbps == 1000;
+    }
+    CHECK(renamed && renamed->name == "otherbin");
+    CHECK(dummy_up);
+    CHECK(std::fabs(execed.temp_c - again.temp_c) < 0.1);
+    lsm::SampleOptions refresh;
+    refresh.cache = &cache;
+    refresh.slow = true;
+    lsm::Snapshot warmed = lsm::sample_once(proc, sys, &execed, refresh);
+    CHECK(std::fabs(warmed.temp_c - 61.0) < 0.1);
   }
 
   if (failures) {

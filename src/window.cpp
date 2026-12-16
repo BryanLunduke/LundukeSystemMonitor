@@ -234,8 +234,7 @@ MainWindow::MainWindow(Settings settings) : settings_(std::move(settings)), proc
     }
     return false;
   });
-  sampler_.dispatcher().connect([this] { on_sample(); });
-  sampler_.start();
+  sampler_.dispatcher().connect(sigc::mem_fun(*this, &MainWindow::on_sample));
 }
 
 MainWindow::~MainWindow() {
@@ -396,12 +395,6 @@ void MainWindow::set_page(Page page, bool from_menu) {
   if (page != page_) drop_page_chrome(page_);
   page_ = page;
   settings_.page = page;
-  // The child has to be shown before the stack will display it. show_all()
-  // runs after construction, so on_map() applies this again.
-  if (Gtk::Widget* child = stack_.get_child_by_name(page_id(page))) {
-    child->show();
-    stack_.set_visible_child(*child);
-  }
   tabs_.set_page(page);
   set_title(page_title(page));
   if (!from_menu) {
@@ -410,7 +403,15 @@ void MainWindow::set_page(Page page, bool from_menu) {
     if (index >= 0 && index < 5 && page_items_[index]) page_items_[index]->set_active(true);
     block_menu_ = false;
   }
+  // Sample before the page is shown, so it does not paint the previous
+  // page's lighter records.
   refresh();
+  // The child has to be shown before the stack will display it. show_all()
+  // runs after construction, so on_map() applies this again.
+  if (Gtk::Widget* child = stack_.get_child_by_name(page_id(page))) {
+    child->show();
+    stack_.set_visible_child(*child);
+  }
   if (!closing_) settings_.save();
 }
 
@@ -456,7 +457,27 @@ void MainWindow::push_history() {
              used_frac, plus_frac, std::max(0.0, snap_.rx_bps), std::max(0.0, snap_.tx_bps));
 }
 
-void MainWindow::apply_detail() { sampler_.set_detail(detail_for(page_, expanded())); }
+void MainWindow::apply_detail() {
+  const int want = detail_for(page_, expanded());
+  if (sampler_.set_detail(want)) ingest(sampler_.latest(), false);
+}
+
+void MainWindow::ingest(Snapshot snap, bool draw) {
+  if (closing_ || paused_) return;
+  if (snap.when == snap_.when && snap.process_detail == snap_.process_detail) return;
+  snap_ = std::move(snap);
+  push_history();
+  if (!draw) return;
+  if (!surface_visible()) {
+    hidden_dirty_ = true;
+    return;
+  }
+  hidden_dirty_ = false;
+  if (page_ == Page::Processes && snap_.processes_detailed) processes_.note_processes(&snap_);
+  sync_pulse();
+  if (page_ == Page::Cpu && cpu_.ease_cores()) kick_ease();
+  refresh();
+}
 
 void MainWindow::drop_page_chrome(Page page) {
   switch (page) {
@@ -487,6 +508,7 @@ void MainWindow::refresh() {
   network_.set_data(&snap_, &hist_, wide, pulse_);
   if (page_ == Page::Processes) {
     if (snap_.processes_detailed) processes_.set_snapshot(&snap_, wide);
+    else processes_.clear_for_sample();
   } else {
     processes_.set_expanded(wide);
   }
@@ -541,20 +563,8 @@ void MainWindow::sync_pulse() {
 
 void MainWindow::on_sample() {
   if (closing_ || paused_) return;
-  snap_ = sampler_.latest();
-  push_history();
-  // A minimized window, or one on another workspace, keeps its history but
-  // does not rebuild or repaint until it is visible again.
-  if (!surface_visible()) {
-    hidden_dirty_ = true;
-    return;
-  }
-  hidden_dirty_ = false;
-  if (page_ == Page::Processes && snap_.processes_detailed) processes_.note_processes(&snap_);
-  sync_pulse();
-  // Lamp easing runs only on the CPU page, and only when a core actually moved.
-  if (page_ == Page::Cpu && cpu_.ease_cores()) kick_ease();
-  refresh();
+  // History is recorded even while the window is minimized. The draw is not.
+  ingest(sampler_.latest(), true);
 }
 
 void MainWindow::save_snapshot() {
@@ -688,8 +698,13 @@ void MainWindow::on_map() {
     child->show();
     stack_.set_visible_child(*child);
   }
-  hidden_dirty_ = false;
-  refresh();
+  // The sampler starts after map so its first /proc walk is not inside the
+  // startup measurement, and does not compete with the window appearing.
+  sampler_.start();
+  if (hidden_dirty_ && surface_visible()) {
+    hidden_dirty_ = false;
+    refresh();
+  }
 }
 
 void MainWindow::on_size_allocate(Gtk::Allocation& allocation) {

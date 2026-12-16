@@ -156,9 +156,10 @@ struct Snapshot {
   double disk_write_bps = 0;
 
   std::vector<Proc> procs;
-  // True when procs include command lines, owners, and resident sizes.
-  // A counts-only sample still fills process_count and thread_count.
-  bool processes_detailed = true;
+  // 0 counts, 1 resident sizes (and names for the largest), 2 full records.
+  int process_detail = 0;
+  // True when procs include command lines and owners.
+  bool processes_detailed = false;
   int process_count = 0;
   int thread_count = 0;
   double uptime = 0;
