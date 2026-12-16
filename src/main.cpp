@@ -182,12 +182,18 @@ int main(int argc, char** argv) {
                    "  --version\n  --help\n  --page overview|cpu|memory|network|processes\n"
                    "  --geometry WxH\n  --interval-ms N\n  --self-test\n";
       return 0;
-    } else if (arg == "--page" && i + 1 < argc) page = argv[++i];
-    else if (arg == "--geometry" && i + 1 < argc) {
-      if (!parse_geom(argv[++i], geom_w, geom_h)) {
+    } else if (arg == "--page") {
+      if (i + 1 >= argc || argv[i + 1][0] == '-') {
+        std::cerr << "page looks like overview\n";
+        return 2;
+      }
+      page = argv[++i];
+    } else if (arg == "--geometry") {
+      if (i + 1 >= argc || !parse_geom(argv[i + 1], geom_w, geom_h)) {
         std::cerr << "geometry looks like 480x400\n";
         return 2;
       }
+      ++i;
     } else if (arg == "--interval-ms") {
       if (i + 1 >= argc) {
         std::cerr << "interval looks like 1000\n";
@@ -200,7 +206,19 @@ int main(int argc, char** argv) {
         return 2;
       }
     } else if (arg == "--startup-timing") timing = true;
-    else forwarded.push_back(argv[i]);
+    else if (arg == "--display") {
+      // GTK still has to see the display name. Every other unknown flag
+      // used to be ignored and the window opened anyway.
+      if (i + 1 >= argc || argv[i + 1][0] == '-') {
+        std::cerr << "unknown option " << arg << "\n";
+        return 2;
+      }
+      forwarded.push_back(argv[i]);
+      forwarded.push_back(argv[++i]);
+    } else if (!arg.empty() && arg[0] == '-') {
+      std::cerr << "unknown option " << arg << "\n";
+      return 2;
+    } else forwarded.push_back(argv[i]);
   }
 
   int count = static_cast<int>(forwarded.size());

@@ -1,3 +1,10 @@
+lunduke-system-monitor (0.3.11-1) unstable; urgency=medium
+
+  * A missing --page or --geometry value, and an unknown option, print
+    an error and exit. They were opening the window.
+
+ -- LCOS <lcos@lunduke.com>  Wed, 16 Dec 2026 15:00:00 +0000
+
 lunduke-system-monitor (0.3.10-1) unstable; urgency=medium
 
   * Backspace edits the process filter when the list has focus, including
