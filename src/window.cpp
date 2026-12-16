@@ -392,10 +392,10 @@ void MainWindow::push_history() {
 void MainWindow::refresh() {
   const bool wide = expanded();
   expanded_ = wide;
-  overview_.set_data(&snap_, &view_, wide, pulse_);
-  cpu_.set_data(&snap_, &view_, wide, pulse_);
-  memory_.set_data(&snap_, &view_, wide, pulse_);
-  network_.set_data(&snap_, &view_, wide, pulse_);
+  overview_.set_data(&snap_, &hist_, wide, pulse_);
+  cpu_.set_data(&snap_, &hist_, wide, pulse_);
+  memory_.set_data(&snap_, &hist_, wide, pulse_);
+  network_.set_data(&snap_, &hist_, wide, pulse_);
   if (page_ == Page::Processes) processes_.set_snapshot(&snap_, wide);
   else processes_.set_expanded(wide);
   switch (page_) {
@@ -417,13 +417,11 @@ void MainWindow::kick_ease() {
   ease_conn_ = Glib::signal_timeout().connect(
       [this] {
         if (closing_ || paused_) return false;
-        const bool sweep = overview_.advance_sweep() || cpu_.advance_sweep() || memory_.advance_sweep() ||
-                           network_.advance_sweep();
         const bool cores = cpu_.ease_cores();
-        if (sweep || cores) refresh();
-        return sweep || cores;
+        if (cores) cpu_.queue_draw();
+        return cores;
       },
-      40);
+      50);
 }
 
 void MainWindow::sync_pulse() {
@@ -453,14 +451,11 @@ void MainWindow::on_sample() {
   if (closing_ || paused_) return;
   snap_ = sampler_.latest();
   push_history();
-  view_ = hist_;
   processes_.note_processes(&snap_);
-  overview_.arm_sweep();
-  cpu_.arm_sweep();
-  memory_.arm_sweep();
-  network_.arm_sweep();
   sync_pulse();
-  kick_ease();
+  // Lamp easing runs only when a core actually moved. The old full-height
+  // sweep forced several full redraws every second and read as a stray line.
+  if (cpu_.ease_cores()) kick_ease();
   refresh();
 }
 

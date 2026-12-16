@@ -140,6 +140,12 @@ struct ProcessPage::Impl {
   std::unordered_set<int> seen_pids_;
   std::unordered_map<int, int> fresh_;
   bool saw_processes_ = false;
+  std::vector<std::pair<int, int>> struct_ids_;
+  std::vector<long long> struct_ranks_;
+  std::string struct_filter_;
+  bool struct_tree_ = false;
+  SortKey struct_sort_ = SortKey::Cpu;
+  bool struct_desc_ = true;
   std::string filter_text_;
   std::vector<FlatProc> rows_;
 
@@ -315,6 +321,35 @@ void ProcessPage::Impl::move_sel(int index) {
 
 void ProcessPage::Impl::rebuild() {
   dirty_ = false;
+  std::vector<std::pair<int, int>> ids;
+  if (snap_) {
+    ids.reserve(snap_->procs.size());
+    for (const Proc& proc : snap_->procs) ids.emplace_back(proc.pid, proc.ppid);
+  }
+  // Live numbers are read from the snapshot. Rebuild the tree only when the
+  // process set or the sort order changes, so an idle list does not allocate
+  // a new row prefix every second.
+  std::vector<long long> ranks;
+  if (snap_ && (sort_ == SortKey::Cpu || sort_ == SortKey::Mem)) {
+    ranks.reserve(snap_->procs.size());
+    for (const Proc& proc : snap_->procs) {
+      if (sort_ == SortKey::Cpu) ranks.push_back(std::llround(proc.cpu * 1000.0));
+      else ranks.push_back(proc.rss_bytes);
+    }
+  }
+  const bool structure = ids == struct_ids_ && ranks == struct_ranks_ && filter_text_ == struct_filter_ &&
+                         tree_ == struct_tree_ && sort_ == struct_sort_ && desc_ == struct_desc_;
+  if (structure && !rows_.empty()) {
+    update_footer();
+    list_.queue_draw();
+    return;
+  }
+  struct_ids_ = std::move(ids);
+  struct_ranks_ = std::move(ranks);
+  struct_filter_ = filter_text_;
+  struct_tree_ = tree_;
+  struct_sort_ = sort_;
+  struct_desc_ = desc_;
   rows_.clear();
   if (snap_) rows_ = flatten_processes(snap_->procs, filter_text_, sort_, desc_, tree_);
   if (selected_pid_ > 0 && !selected_proc()) selected_pid_ = 0;
@@ -387,6 +422,7 @@ bool ProcessPage::Impl::Header::on_button_press_event(GdkEventButton* event) {
 }
 
 bool ProcessPage::Impl::List::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
+  const gint64 t0 = g_get_monotonic_time();
   const double W = std::max(1, get_allocated_width());
   const double H = std::max(1, get_allocated_height());
   paint_bg(cr, W, H);
@@ -404,6 +440,7 @@ bool ProcessPage::Impl::List::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   if (i1 > static_cast<int>(host_->rows_.size())) i1 = static_cast<int>(host_->rows_.size());
   if (host_->rows_.empty()) {
     show_text(*this, cr, "No matching processes", 12, 8, "DejaVu Sans 9", theme::muted);
+    log_frame("processes", t0);
     return false;
   }
   for (int i = i0; i < i1; ++i) {
@@ -463,6 +500,7 @@ bool ProcessPage::Impl::List::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
                 Align::Right);
     }
   }
+  log_frame("processes", t0);
   return false;
 }
 

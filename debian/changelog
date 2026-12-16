@@ -1,3 +1,13 @@
+lunduke-system-monitor (0.3.0-1) unstable; urgency=medium
+
+  * Cheaper redraws: cached graph chrome, no sweep timer on idle, and the
+    process tree is rebuilt only when the process set changes.
+  * Network history uses a fixed time axis and a 64 KiB/s scale floor, so a
+    trickle is not drawn as a diagonal pinned to the edges.
+  * Per-core labels are percentages, and the cores stay in cpuN order.
+
+ -- LCOS <lcos@lunduke.com>  Wed, 16 Dec 2026 09:40:00 +0000
+
 lunduke-system-monitor (0.2.0-1) unstable; urgency=medium
 
   * Graphs ease in with a sweep and a fill on the 0–100% scale, and the

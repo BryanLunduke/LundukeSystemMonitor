@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <ctime>
@@ -194,6 +195,22 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
     if (prev && prev->cpus.size() == cpus.size() && dt > 0) {
       for (std::size_t i = 0; i < cpus.size(); ++i) cpu_delta(cpus[i], prev->cpus[i]);
       snap.has_delta = true;
+    }
+    if (cpus.size() > 2) {
+      std::stable_sort(cpus.begin() + 1, cpus.end(), [](const CpuTimes& a, const CpuTimes& b) {
+        auto id = [](const std::string& name) {
+          int n = 0;
+          bool any = false;
+          for (char ch : name) {
+            if (ch >= '0' && ch <= '9') {
+              n = n * 10 + (ch - '0');
+              any = true;
+            }
+          }
+          return any ? n : 0;
+        };
+        return id(a.name) < id(b.name);
+      });
     }
     snap.cpus = std::move(cpus);
     if (!snap.cpus.empty()) {

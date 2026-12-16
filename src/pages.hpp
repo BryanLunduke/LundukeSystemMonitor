@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "draw.hpp"
 #include "model.hpp"
 
 #include <gtkmm/drawingarea.h>
@@ -20,21 +21,12 @@ class PlotPage : public Gtk::DrawingArea {
     expanded_ = expanded;
     alert_ = alert;
   }
-  void arm_sweep() { sweep_ = 0; }
-  bool advance_sweep() {
-    if (sweep_ >= 1.0) return false;
-    sweep_ += 0.34;
-    if (sweep_ > 1.0) sweep_ = 1.0;
-    return sweep_ < 1.0;
-  }
-  double sweep() const { return sweep_; }
-
  protected:
   const Snapshot* snap_ = nullptr;
   const History* hist_ = nullptr;
   bool expanded_ = false;
   double alert_ = 0;
-  double sweep_ = 1;
+  FrameCache chrome_;
 };
 
 class OverviewPage : public PlotPage {
