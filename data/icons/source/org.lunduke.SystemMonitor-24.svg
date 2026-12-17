@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lunduke System Monitor, 24 px. Hand-hinted: green bench oscilloscope. Do not scale another master. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" shape-rendering="crispEdges">
+<g fill="#2A2D31"><rect x="8" y="0" width="8" height="1"/><rect x="7" y="1" width="1" height="2"/><rect x="16" y="1" width="1" height="2"/></g>
+<rect x="1" y="3" width="22" height="18" fill="#23392A"/>
+<rect x="2" y="4" width="20" height="16" fill="#4F7A5C"/>
+<rect x="2" y="4" width="20" height="1" fill="#6E9A78"/>
+<rect x="2" y="19" width="20" height="1" fill="#3B6147"/>
+<rect x="3" y="5" width="14" height="14" fill="#2C4A36"/>
+<rect x="4" y="6" width="12" height="12" fill="#1B2C21"/>
+<rect x="5" y="7" width="10" height="10" fill="#04140A"/>
+<g fill="#0E3A1C"><rect x="5" y="10" width="10" height="1"/><rect x="5" y="13" width="10" height="1"/><rect x="8" y="7" width="1" height="10"/><rect x="11" y="7" width="1" height="10"/></g>
+<g fill="#3DFF7A"><rect x="5" y="13" width="1" height="1"/><rect x="6" y="12" width="1" height="1"/><rect x="7" y="13" width="1" height="1"/><rect x="8" y="11" width="1" height="1"/><rect x="9" y="12" width="1" height="1"/><rect x="10" y="10" width="1" height="1"/><rect x="11" y="11" width="1" height="1"/><rect x="12" y="9" width="1" height="1"/><rect x="13" y="9" width="1" height="1"/><rect x="14" y="8" width="1" height="1"/></g>
+<g fill="#FF2BD6"><rect x="5" y="16" width="2" height="1"/><rect x="7" y="15" width="2" height="1"/><rect x="9" y="15" width="2" height="1"/><rect x="11" y="14" width="2" height="1"/><rect x="13" y="13" width="2" height="1"/></g>
+<circle cx="19.5" cy="7.5" r="1.6" fill="#D9D0B7" stroke="#23392A" stroke-width="0.6" shape-rendering="auto"/>
+<circle cx="19.5" cy="12" r="1.6" fill="#D9D0B7" stroke="#23392A" stroke-width="0.6" shape-rendering="auto"/>
+<rect x="18" y="15" width="3" height="1" fill="#1B2C21"/>
+<rect x="18" y="17" width="1" height="1" fill="#3DFF7A"/><rect x="20" y="17" width="1" height="1" fill="#F0B429"/>
+<g fill="#33563F"><rect x="3" y="21" width="3" height="1"/><rect x="18" y="21" width="3" height="1"/></g>
+</svg>

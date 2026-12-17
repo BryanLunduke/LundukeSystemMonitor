@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lunduke System Monitor, 16 px. Hand-hinted: green bench oscilloscope. Do not scale another master. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" shape-rendering="crispEdges">
+<g fill="#2A2D31"><rect x="5" y="0" width="6" height="1"/><rect x="5" y="1" width="1" height="1"/><rect x="10" y="1" width="1" height="1"/></g>
+<rect x="1" y="2" width="14" height="12" fill="#23392A"/>
+<rect x="2" y="3" width="12" height="10" fill="#4F7A5C"/>
+<rect x="2" y="3" width="12" height="1" fill="#6E9A78"/>
+<rect x="2" y="12" width="12" height="1" fill="#3B6147"/>
+<rect x="2" y="4" width="9" height="8" fill="#1B2C21"/>
+<rect x="3" y="5" width="7" height="6" fill="#04140A"/>
+<g fill="#3DFF7A"><rect x="3" y="8" width="1" height="1"/><rect x="4" y="7" width="1" height="1"/><rect x="5" y="8" width="1" height="1"/><rect x="6" y="7" width="1" height="1"/><rect x="7" y="6" width="1" height="1"/><rect x="8" y="6" width="1" height="1"/><rect x="9" y="5" width="1" height="1"/></g>
+<g fill="#FF2BD6"><rect x="3" y="10" width="2" height="1"/><rect x="5" y="9" width="3" height="1"/><rect x="8" y="8" width="2" height="1"/></g>
+<g fill="#D9D0B7"><rect x="12" y="5" width="2" height="2"/><rect x="12" y="8" width="2" height="2"/></g>
+<rect x="12" y="11" width="1" height="1" fill="#3DFF7A"/>
+<g fill="#33563F"><rect x="2" y="14" width="2" height="1"/><rect x="12" y="14" width="2" height="1"/></g>
+</svg>

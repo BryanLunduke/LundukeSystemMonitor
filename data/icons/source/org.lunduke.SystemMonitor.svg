@@ -1,7 +1,44 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-  <rect x="2" y="2" width="44" height="44" rx="8" fill="#050b12" stroke="#1c4652" stroke-width="2"/>
-  <rect x="9" y="20" width="7" height="18" rx="1.4" fill="#3dff7a"/>
-  <rect x="20.5" y="10" width="7" height="28" rx="1.4" fill="#ff2bd6"/>
-  <rect x="32" y="16" width="7" height="22" rx="1.4" fill="#22e8ff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<defs>
+<linearGradient id="case" x1="0" y1="0" x2="0.25" y2="1"><stop offset="0" stop-color="#6E9A78"/><stop offset="0.55" stop-color="#4F7A5C"/><stop offset="1" stop-color="#33563F"/></linearGradient>
+<linearGradient id="recess" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#23392A"/><stop offset="1" stop-color="#4A6E54"/></linearGradient>
+<radialGradient id="glass" cx="0.45" cy="0.4" r="0.75"><stop offset="0" stop-color="#103A22"/><stop offset="0.65" stop-color="#07200F"/><stop offset="1" stop-color="#020A05"/></radialGradient>
+<radialGradient id="knob" cx="0.38" cy="0.32" r="0.75"><stop offset="0" stop-color="#F0EAD8"/><stop offset="0.6" stop-color="#CFC6AB"/><stop offset="1" stop-color="#9C927A"/></radialGradient>
+<linearGradient id="shine" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.20"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="foot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4F7A5C"/><stop offset="1" stop-color="#2C4A36"/></linearGradient>
+<clipPath id="screen"><rect x="34" y="48" width="140" height="140" rx="12"/></clipPath>
+<filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>
+</defs>
+<ellipse cx="128" cy="238" rx="100" ry="7" fill="#000" fill-opacity="0.20"/>
+<rect x="30" y="218" width="22" height="14" rx="4" fill="url(#foot)" stroke="#23392A" stroke-width="1.5"/>
+<rect x="204" y="218" width="22" height="14" rx="4" fill="url(#foot)" stroke="#23392A" stroke-width="1.5"/>
+<path d="M92 26V17Q92 11 98 11H158Q164 11 164 17V26" fill="none" stroke="#2A2D31" stroke-width="6" stroke-linecap="round"/>
+<rect x="14" y="26" width="228" height="196" rx="18" fill="url(#case)" stroke="#23392A" stroke-width="2"/>
+<rect x="17" y="29" width="222" height="190" rx="15" fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="1.5"/>
+<rect x="26" y="40" width="156" height="156" rx="16" fill="url(#recess)"/>
+<rect x="26" y="40" width="156" height="156" rx="16" fill="none" stroke="#1B2C21" stroke-width="1.5"/>
+<rect x="34" y="48" width="140" height="140" rx="12" fill="url(#glass)"/>
+<g clip-path="url(#screen)" stroke="#3DFF7A" stroke-opacity="0.14" stroke-width="1">
+<path d="M34 71H174M34 94H174M34 118H174M34 142H174M34 165H174"/>
+<path d="M57 48V188M80 48V188M104 48V188M127 48V188M150 48V188"/>
+</g>
+<g clip-path="url(#screen)" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<path d="M36 150L46 142L54 147L63 128L72 136L81 118L90 126L99 104L108 116L117 96L126 110L135 88L144 100L153 80L162 92L172 76" stroke="#3DFF7A" stroke-width="7" stroke-opacity="0.35" filter="url(#glow)"/>
+<path d="M36 168L46 162L54 165L63 158L72 160L81 152L90 156L99 148L108 152L117 142L126 146L135 136L144 141L153 132L162 136L172 128" stroke="#FF2BD6" stroke-width="6" stroke-opacity="0.35" filter="url(#glow)"/>
+<path d="M36 150L46 142L54 147L63 128L72 136L81 118L90 126L99 104L108 116L117 96L126 110L135 88L144 100L153 80L162 92L172 76" stroke="#3DFF7A" stroke-width="3.4"/>
+<path d="M36 168L46 162L54 165L63 158L72 160L81 152L90 156L99 148L108 152L117 142L126 146L135 136L144 141L153 132L162 136L172 128" stroke="#FF2BD6" stroke-width="3.2"/>
+</g>
+<path d="M40 52H150Q100 72 44 124Q40 104 40 52Z" fill="url(#shine)" clip-path="url(#screen)"/>
+<rect x="34" y="48" width="140" height="140" rx="12" fill="none" stroke="#06140A" stroke-width="2"/>
+<circle cx="208" cy="66" r="15" fill="url(#knob)" stroke="#23392A" stroke-width="1.5"/>
+<path d="M208 66L214 55" stroke="#23392A" stroke-width="2.6" stroke-linecap="round"/>
+<circle cx="208" cy="108" r="15" fill="url(#knob)" stroke="#23392A" stroke-width="1.5"/>
+<path d="M208 108L199 100" stroke="#23392A" stroke-width="2.6" stroke-linecap="round"/>
+<rect x="193" y="140" width="30" height="7" rx="3" fill="#1B2C21"/>
+<rect x="205" y="137" width="7" height="13" rx="2" fill="#D9D0B7" stroke="#6E664F" stroke-width="1"/>
+<circle cx="200" cy="170" r="5" fill="#3DFF7A" stroke="#1E6B3A" stroke-width="1.2"/>
+<circle cx="216" cy="170" r="5" fill="#F0B429" stroke="#7A5A10" stroke-width="1.2"/>
+<g fill="#23392A"><rect x="192" y="192" width="4" height="12" rx="2"/><rect x="200" y="192" width="4" height="12" rx="2"/><rect x="208" y="192" width="4" height="12" rx="2"/><rect x="216" y="192" width="4" height="12" rx="2"/></g>
+<g fill="#2C4A36"><rect x="34" y="204" width="6" height="6" rx="1.5"/><rect x="44" y="204" width="6" height="6" rx="1.5"/><rect x="54" y="204" width="6" height="6" rx="1.5"/><rect x="64" y="204" width="6" height="6" rx="1.5"/></g>
 </svg>

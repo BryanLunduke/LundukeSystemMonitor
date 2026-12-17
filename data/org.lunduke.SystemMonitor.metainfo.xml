@@ -14,6 +14,11 @@
     <binary>lunduke-system-monitor</binary>
   </provides>
   <releases>
+    <release version="1.1.0" date="2026-12-16">
+      <description>
+        <p>Version 1.1.0 for LCOS 1.1. New application icon, a green bench oscilloscope, in every hicolor size plus scalable.</p>
+      </description>
+    </release>
     <release version="0.3.16" date="2026-12-16">
       <description>
         <p>An exec shows the new program name. A reused PID does not keep the old command, the old CPU baseline, or the selection. End Task refuses a zombie and a PID that was reused before the signal.</p>
@@ -112,7 +117,7 @@
   </releases>
   <content_rating type="oars-1.1"/>
   <developer id="org.lunduke">
-    <name>LCOS</name>
+    <name>Lunduke Journal</name>
   </developer>
   <url type="homepage">https://github.com/BryanLunduke/LundukeSystemMonitor</url>
 </component>

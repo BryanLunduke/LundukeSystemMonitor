@@ -668,10 +668,12 @@ void MainWindow::show_about() {
   dialog.set_comments(
       "A small system monitor for LCOS. It reads /proc and /sys directly. "
       "There is no systemd and no network access.");
-  dialog.set_copyright("Copyright (C) 2026 LCOS <lcos@lunduke.com>");
+  dialog.set_copyright("Copyright © 2026 Lunduke Journal");
+  dialog.set_authors({"Lunduke Journal <bryan@lunduke.com>"});
   dialog.set_license_type(Gtk::LICENSE_GPL_3_0);
   dialog.set_website("https://github.com/BryanLunduke/LundukeSystemMonitor");
   dialog.set_website_label("github.com/BryanLunduke/LundukeSystemMonitor");
+  dialog.set_logo_icon_name(LSM_APP_ID);
   dialog.run();
 }
 
