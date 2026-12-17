@@ -1,3 +1,17 @@
+lunduke-system-monitor (1.1.0-1) unstable; urgency=medium
+
+  * Set the version to 1.1.0 for LCOS 1.1, in step with the other LCOS 1.1
+    apps.
+  * New application icon: candidate A, a green bench oscilloscope, in every
+    hicolor size (16, 22, 24, 32, 48, 64, 128, 256, 512) plus scalable. The
+    16 px and 24 px icons are hand-tuned, and 22 px is rendered from the
+    24 px drawing.
+  * About shows Copyright © 2026 Lunduke Journal, credits Lunduke Journal,
+    and shows the application icon. The man page author, the package
+    maintainer, and debian/copyright follow the same credit.
+
+ -- Lunduke Journal <bryan@lunduke.com>  Wed, 16 Dec 2026 21:30:00 -0600
+
 lunduke-system-monitor (0.3.16-1) unstable; urgency=medium
 
   * An exec shows the new program name. A reused PID does not keep the
