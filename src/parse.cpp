@@ -7,6 +7,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -48,7 +49,7 @@ bool parse_f64_token(const std::string& tok, double& out) {
   // from_chars accepts "70." and "-54." on libstdc++.
   double v = 0;
   auto res = std::from_chars(tok.data(), tok.data() + tok.size(), v);
-  if (res.ec != std::errc()) return false;
+  if (res.ec != std::errc() || !std::isfinite(v)) return false;
   out = v;
   return true;
 }
@@ -58,7 +59,8 @@ std::string lower_copy(std::string s) {
   return s;
 }
 
-int cmp_proc(const Proc& a, const Proc& b, SortKey key) {
+int cmp_proc(const Proc& a, const Proc& b, SortKey key, const std::string* a_name = nullptr,
+             const std::string* b_name = nullptr) {
   int cmp = 0;
   switch (key) {
     case SortKey::Cpu:
@@ -74,7 +76,8 @@ int cmp_proc(const Proc& a, const Proc& b, SortKey key) {
       cmp = a.user.compare(b.user);
       break;
     case SortKey::Name:
-      cmp = lower_copy(a.name).compare(lower_copy(b.name));
+      if (a_name && b_name) cmp = a_name->compare(*b_name);
+      else cmp = lower_copy(a.name).compare(lower_copy(b.name));
       break;
   }
   if (cmp == 0) cmp = (a.pid < b.pid) ? -1 : (a.pid > b.pid ? 1 : 0);
@@ -211,28 +214,40 @@ bool parse_pid_stat(const std::string& text, PidStat& out) {
     return false;
   }
   int64_t pid = 0;
-  if (!parse_i64_token(trim_copy(text.substr(0, open)), pid) || pid <= 0) return false;
+  if (!parse_i64_token(trim_copy(text.substr(0, open)), pid) || pid <= 0 ||
+      pid > std::numeric_limits<int>::max()) {
+    return false;
+  }
   out = PidStat();
   out.pid = static_cast<int>(pid);
   out.comm = text.substr(open + 1, close - open - 1);
-  std::string rest = text.substr(close + 1);
-  std::istringstream in(rest);
-  std::string state;
-  if (!(in >> state) || state.empty()) return false;
-  out.state = state[0];
+  const char* p = text.data() + close + 1;
+  const char* end = text.data() + text.size();
+  auto skip_ws = [&] {
+    while (p < end && std::isspace(static_cast<unsigned char>(*p))) ++p;
+  };
+  skip_ws();
+  if (p >= end) return false;
+  out.state = *p++;
   // Later fields include kernel addresses that do not fit in int64. Stop at
   // the first one; the fields we use are all before that.
   int64_t fields[24] = {};
   int n = 0;
-  std::string tok;
-  while (n < 24 && (in >> tok)) {
+  while (n < 24) {
+    skip_ws();
+    if (p >= end) break;
     int64_t v = 0;
-    if (!parse_i64_token(tok, v)) break;
+    auto res = std::from_chars(p, end, v);
+    if (res.ec != std::errc()) break;
     fields[n++] = v;
+    p = res.ptr;
   }
   // ppid, pgrp, session, tty, tpgid, flags, minflt, cminflt, majflt, cmajflt,
   // utime, stime, cutime, cstime, priority, nice, num_threads, itreal, start, vsize, rss
   if (n < 17) return false;
+  if (fields[0] < std::numeric_limits<int>::min() || fields[0] > std::numeric_limits<int>::max()) {
+    return false;
+  }
   out.ppid = static_cast<int>(fields[0]);
   out.utime = static_cast<uint64_t>(fields[10] < 0 ? 0 : fields[10]);
   out.stime = static_cast<uint64_t>(fields[11] < 0 ? 0 : fields[11]);
@@ -419,6 +434,11 @@ std::vector<FlatProc> flatten_processes(const std::vector<Proc>& procs,
   const int n = static_cast<int>(procs.size());
   std::vector<char> match(static_cast<std::size_t>(n), 0);
   const std::string needle = lower_copy(trim_copy(filter));
+  std::vector<std::string> lower_names;
+  if (key == SortKey::Name) {
+    lower_names.resize(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) lower_names[static_cast<std::size_t>(i)] = lower_copy(procs[static_cast<std::size_t>(i)].name);
+  }
   for (int i = 0; i < n; ++i) {
     if (needle.empty()) {
       match[static_cast<std::size_t>(i)] = 1;
@@ -451,7 +471,12 @@ std::vector<FlatProc> flatten_processes(const std::vector<Proc>& procs,
   }
 
   auto better = [&](int a, int b) {
-    int cmp = cmp_proc(procs[static_cast<std::size_t>(a)], procs[static_cast<std::size_t>(b)], key);
+    const std::string* a_name =
+        lower_names.empty() ? nullptr : &lower_names[static_cast<std::size_t>(a)];
+    const std::string* b_name =
+        lower_names.empty() ? nullptr : &lower_names[static_cast<std::size_t>(b)];
+    int cmp = cmp_proc(procs[static_cast<std::size_t>(a)], procs[static_cast<std::size_t>(b)], key,
+                       a_name, b_name);
     if (descending) cmp = -cmp;
     return cmp < 0;
   };

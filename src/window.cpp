@@ -106,45 +106,47 @@ bool TabStrip::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   // so PROCESSES is not clipped at the window's minimum size.
   int letter = 1400;
   int gap = 18;
-  auto total_width = [&](int letter_space, int gap_px) {
-    double x = 12;
+  Glib::RefPtr<Pango::Layout> layouts[5];
+  int widths[5] = {};
+  auto measure = [&](int letter_space) {
     for (int i = 0; i < 5; ++i) {
-      auto layout = create_pango_layout(labels[i]);
-      design_text_resolution(layout);
-      Pango::FontDescription font("DejaVu Sans Bold 8");
-      layout->set_font_description(font);
+      if (!layouts[i]) {
+        layouts[i] = create_pango_layout(labels[i]);
+        design_text_resolution(layouts[i]);
+        layouts[i]->set_font_description(Pango::FontDescription("DejaVu Sans Bold 8"));
+      }
       if (letter_space > 0) {
         Pango::AttrList attrs;
         auto spacing = Pango::Attribute::create_attr_letter_spacing(letter_space);
         attrs.insert(spacing);
-        layout->set_attributes(attrs);
+        layouts[i]->set_attributes(attrs);
+      } else {
+        Pango::AttrList none;
+        layouts[i]->set_attributes(none);
       }
       int tw = 0;
       int th = 0;
-      layout->get_pixel_size(tw, th);
-      x += tw + gap_px;
+      layouts[i]->get_pixel_size(tw, th);
+      widths[i] = tw;
     }
+  };
+  auto total_width = [&](int letter_space, int gap_px) {
+    measure(letter_space);
+    double x = 12;
+    for (int i = 0; i < 5; ++i) x += widths[i] + gap_px;
     return x;
   };
   while (letter > 0 && total_width(letter, gap) > W - 4) letter -= 200;
   while (gap > 8 && total_width(letter, gap) > W - 4) gap -= 2;
+  measure(letter);
   double x = 12;
   for (int i = 0; i < 5; ++i) {
     const bool on = page_ == kPages[i];
     const Rgb color = on ? colors[i] : theme::muted;
-    auto layout = create_pango_layout(labels[i]);
-    design_text_resolution(layout);
-    Pango::FontDescription font("DejaVu Sans Bold 8");
-    layout->set_font_description(font);
-    if (letter > 0) {
-      Pango::AttrList attrs;
-      auto spacing = Pango::Attribute::create_attr_letter_spacing(letter);
-      attrs.insert(spacing);
-      layout->set_attributes(attrs);
-    }
-    int tw = 0;
+    auto layout = layouts[i];
+    int tw = widths[i];
     int th = 0;
-    layout->get_pixel_size(tw, th);
+    (void)th;
     cr->set_source_rgb(color.r, color.g, color.b);
     cr->move_to(x, 5);
     layout->show_in_cairo_context(cr);
@@ -264,6 +266,9 @@ MainWindow::MainWindow(Settings settings) : settings_(std::move(settings)), proc
 
 MainWindow::~MainWindow() {
   closing_ = true;
+  if (size_save_.connected()) size_save_.disconnect();
+  if (ease_conn_.connected()) ease_conn_.disconnect();
+  if (pulse_conn_.connected()) pulse_conn_.disconnect();
   sampler_.stop();
 }
 
@@ -687,6 +692,9 @@ void MainWindow::notify(const std::string& text) {
 bool MainWindow::on_delete_event(GdkEventAny* event) {
   (void)event;
   closing_ = true;
+  if (size_save_.connected()) size_save_.disconnect();
+  if (ease_conn_.connected()) ease_conn_.disconnect();
+  if (pulse_conn_.connected()) pulse_conn_.disconnect();
   settings_.save();
   sampler_.stop();
   return false;

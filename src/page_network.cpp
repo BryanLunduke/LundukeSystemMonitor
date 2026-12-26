@@ -74,23 +74,14 @@ bool NetworkPage::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
     // name stays in the interface list instead of running through the rate.
     bool fits = true;
     if (snap_->has_delta) {
-      auto px = [this](const std::string& text, const char* font) {
-        auto layout = create_pango_layout(text);
-        design_text_resolution(layout);
-        layout->set_font_description(Pango::FontDescription(font));
-        int tw = 0;
-        int th = 0;
-        layout->get_pixel_size(tw, th);
-        return tw;
-      };
       const std::string down = std::string("↓ ") + format_rate(snap_->rx_bps);
       // "1023.9 MB/s" is as wide as a normal rate gets. Measuring the live
       // string would hide the name when the rate grows from KB/s to MB/s
       // and show it again when the rate falls.
-      const int down_w = std::max(px(down, "DejaVu Sans Mono Bold 10"),
-                                  px("↓ 1023.9 MB/s", "DejaVu Sans Mono Bold 10"));
+      const int down_w = std::max(text_width(*this, down, "DejaVu Sans Mono Bold 10"),
+                                  text_width(*this, "↓ 1023.9 MB/s", "DejaVu Sans Mono Bold 10"));
       const double down_left = graph.x + graph.w - 130 - down_w;
-      const int head_w = px(full, "DejaVu Sans Bold 11");
+      const int head_w = text_width(*this, full, "DejaVu Sans Bold 11");
       fits = graph.x + 10 + head_w + 12 < down_left;
     }
     if (fits) heading = full;

@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <thread>
 
@@ -141,6 +142,10 @@ int main() {
   CHECK(st.stime == 4);
   CHECK(st.threads == 2);
   CHECK(!lsm::parse_pid_stat("nope", st));
+  CHECK(!lsm::parse_pid_stat("9999999999 (big) S 1 0 0 0 -1 0 0 0 0 0 3 4 0 0 20 0 2 0 200\n", st));
+  CHECK(lsm::parse_pid_stat("42 (bash) S 1 42 42 0 -1 0 10 0 0 0 50 25 0 0 20 0 1 0 200 8192 40\n", st));
+  CHECK(st.pid == 42);
+  CHECK(st.start == 200);
 
   lsm::PidStatm stm;
   CHECK(lsm::parse_pid_statm(slurp(std::string(FIXTURE_DIR) + "/proc/42/statm"), stm));
@@ -289,6 +294,8 @@ int main() {
   CHECK(lsm::unit_scale(1, 0, 1) == 1);
   CHECK(lsm::unit_scale(2, 0, 1) == 1);
   CHECK(lsm::unit_scale(-0.2, 0, 1) == 0);
+  CHECK(lsm::unit_scale(std::nan(""), 0, 1) == 0);
+  CHECK(lsm::unit_scale(0.5, 0, std::numeric_limits<double>::infinity()) == 0);
   CHECK(lsm::format_percent_int(24.2) == "24%");
   CHECK(lsm::format_cpu_cell(14.62) == "14.6");
   CHECK(lsm::format_freq(3800) == "3.8 GHz");
@@ -837,6 +844,59 @@ int main() {
     CHECK(std::fabs(rated.disk_read_bps - expect) / expect < 0.08);
     CHECK(std::fabs(rated.disk_write_bps - expect) / expect < 0.08);
     CHECK(rated.disk_read_bps < inflated * 0.7);
+    fs::remove_all(tree);
+  }
+
+  {
+    // /proc/stat is not required to list cores in numeric order. The previous
+    // snapshot is stored sorted, so the delta has to match by name after the
+    // new sample is sorted. Matching by index reported 0% on every core.
+    namespace fs = std::filesystem;
+    const fs::path tree = fs::path(dir) / "cpu-order";
+    fs::remove_all(tree);
+    fs::copy(std::string(FIXTURE_DIR), tree, fs::copy_options::recursive);
+    auto write_stat = [&](int bump) {
+      std::ofstream stat(tree / "proc" / "stat");
+      stat << "cpu  " << (1000 + bump * 40) << " 0 " << (500 + bump * 10) << " " << (8500 + bump * 50)
+           << " 0 100 50 0 0 0\n";
+      stat << "cpu1  " << (100 + bump * 30) << " 0 50 " << (800 + bump * 10) << " 0 0 0 0 0 0\n";
+      stat << "cpu0  " << (800 + bump * 5) << " 0 40 " << (2000 + bump * 80) << " 0 0 0 0 0 0\n";
+    };
+    write_stat(0);
+    lsm::SampleOptions none;
+    none.processes = lsm::ProcessDetail::None;
+    const lsm::Snapshot first =
+        lsm::sample_once((tree / "proc").string(), (tree / "sys").string(), nullptr, none);
+    CHECK(first.cpus.size() == 3);
+    CHECK(first.cpus[1].name == "cpu0");
+    CHECK(first.cpus[2].name == "cpu1");
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    write_stat(1);
+    const lsm::Snapshot second =
+        lsm::sample_once((tree / "proc").string(), (tree / "sys").string(), &first, none);
+    CHECK(second.has_delta);
+    CHECK(second.cpus[1].name == "cpu0");
+    CHECK(second.cpus[2].name == "cpu1");
+    CHECK(second.cpus[1].busy > 1.0);
+    CHECK(second.cpus[2].busy > 50.0);
+    CHECK(second.cpus[1].busy < 20.0);
+
+    // A newly appeared core must not wipe the aggregate delta.
+    {
+      std::ofstream stat(tree / "proc" / "stat");
+      stat << "cpu  1200 0 540 8700 0 100 50 0 0 0\n";
+      stat << "cpu0  820 0 40 2200 0 0 0 0 0 0\n";
+      stat << "cpu1  160 0 50 830 0 0 0 0 0 0\n";
+      stat << "cpu2  10 0 5 100 0 0 0 0 0 0\n";
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    const lsm::Snapshot hotplug =
+        lsm::sample_once((tree / "proc").string(), (tree / "sys").string(), &second, none);
+    CHECK(hotplug.has_delta);
+    CHECK(hotplug.cpus.size() == 4);
+    CHECK(hotplug.cpus[1].busy > 0.0);
+    CHECK(hotplug.cpus[3].name == "cpu2");
+    CHECK(hotplug.cpus[3].busy == 0.0);
     fs::remove_all(tree);
   }
 

@@ -37,7 +37,9 @@ const std::string& read_file(const std::string& path, std::size_t cap) {
   if (fd < 0) return out;
   char buf[4096];
   while (out.size() < cap) {
-    const ssize_t n = read(fd, buf, sizeof buf);
+    const std::size_t room = cap - out.size();
+    const std::size_t chunk = room < sizeof buf ? room : sizeof buf;
+    const ssize_t n = read(fd, buf, chunk);
     if (n < 0) {
       if (errno == EINTR) continue;
       break;
@@ -128,12 +130,8 @@ Passwd& passwd() {
 }
 
 unsigned owner_of(const std::string& path) {
-  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return 0;
   struct stat st {};
-  const int rc = fstat(fd, &st);
-  close(fd);
-  if (rc != 0) return 0;
+  if (stat(path.c_str(), &st) != 0) return 0;
   return static_cast<unsigned>(st.st_uid);
 }
 
@@ -165,6 +163,13 @@ const Iface* find_iface(const std::vector<Iface>& ifaces, const std::string& nam
 const Proc* find_proc(const std::vector<Proc>& procs, int pid) {
   for (const Proc& proc : procs) {
     if (proc.pid == pid) return &proc;
+  }
+  return nullptr;
+}
+
+const CpuTimes* find_cpu(const std::vector<CpuTimes>& cpus, const std::string& name) {
+  for (const CpuTimes& cpu : cpus) {
+    if (cpu.name == name) return &cpu;
   }
   return nullptr;
 }
@@ -217,18 +222,16 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
 
   std::vector<CpuTimes> cpus;
   if (parse_stat(read_file(join_path(proc_root, "stat"), 1 << 20), cpus)) {
-    if (prev && prev->cpus.size() == cpus.size() && sample_gap_ok(dt)) {
-      for (std::size_t i = 0; i < cpus.size(); ++i) cpu_delta(cpus[i], prev->cpus[i]);
-      snap.has_delta = true;
-    }
+    // Sort before the delta. The previous snapshot is stored sorted, and
+    // /proc/stat is not required to list cores in numeric order.
     if (cpus.size() > 2) {
       std::stable_sort(cpus.begin() + 1, cpus.end(), [](const CpuTimes& a, const CpuTimes& b) {
         auto id = [](const std::string& name) {
-          int n = 0;
+          long n = 0;
           bool any = false;
           for (char ch : name) {
             if (ch >= '0' && ch <= '9') {
-              n = n * 10 + (ch - '0');
+              if (n < 100000000L) n = n * 10 + (ch - '0');
               any = true;
             }
           }
@@ -236,6 +239,16 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
         };
         return id(a.name) < id(b.name);
       });
+    }
+    if (prev && sample_gap_ok(dt)) {
+      bool matched_total = false;
+      for (CpuTimes& cpu : cpus) {
+        if (const CpuTimes* old = find_cpu(prev->cpus, cpu.name)) {
+          cpu_delta(cpu, *old);
+          if (cpu.name == "cpu") matched_total = true;
+        }
+      }
+      snap.has_delta = matched_total;
     }
     snap.cpus = std::move(cpus);
     if (!snap.cpus.empty()) {
@@ -395,14 +408,24 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
     }
     return find_proc(prev->procs, pid);
   };
-  std::vector<int> seen;
+  std::unordered_set<int> seen;
   DIR* dir = opendir(proc_root.c_str());
   if (dir) {
+    std::string pid_dir;
+    std::string file;
+    auto under = [&](const std::string& dir_path, const char* leaf) -> const std::string& {
+      file = dir_path;
+      file += '/';
+      file += leaf;
+      return file;
+    };
     while (dirent* de = readdir(dir)) {
       if (!all_digits(de->d_name)) continue;
-      const std::string pid_dir = join_path(proc_root, de->d_name);
+      pid_dir = proc_root;
+      if (pid_dir.empty() || pid_dir.back() != '/') pid_dir += '/';
+      pid_dir += de->d_name;
       PidStat st;
-      if (!parse_pid_stat(read_file(join_path(pid_dir, "stat"), 4096), st)) continue;
+      if (!parse_pid_stat(read_file(under(pid_dir, "stat"), 4096), st)) continue;
       Proc proc;
       proc.pid = st.pid;
       proc.ppid = st.ppid;
@@ -428,7 +451,7 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
           }
         }
         if (!reused) {
-          std::string cmdline = read_file(join_path(pid_dir, "cmdline"), 512);
+          std::string cmdline = read_file(under(pid_dir, "cmdline"), 512);
           for (char& c : cmdline) {
             if (c == '\0') c = ' ';
           }
@@ -452,7 +475,7 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
       }
       if (opt.processes != ProcessDetail::Counts) {
         PidStatm stm;
-        if (parse_pid_statm(read_file(join_path(pid_dir, "statm"), 256), stm) && page > 0) {
+        if (parse_pid_statm(read_file(under(pid_dir, "statm"), 256), stm) && page > 0) {
           proc.rss_bytes = stm.resident_pages * static_cast<uint64_t>(page);
         }
       }
@@ -466,21 +489,14 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
         }
       }
       snap.thread_count += proc.threads > 0 ? proc.threads : 1;
-      seen.push_back(proc.pid);
+      seen.insert(proc.pid);
       snap.procs.push_back(std::move(proc));
     }
     closedir(dir);
   }
   if (opt.cache) {
     for (auto it = opt.cache->by_pid.begin(); it != opt.cache->by_pid.end();) {
-      bool live = false;
-      for (int pid : seen) {
-        if (pid == it->first) {
-          live = true;
-          break;
-        }
-      }
-      if (!live) it = opt.cache->by_pid.erase(it);
+      if (!seen.count(it->first)) it = opt.cache->by_pid.erase(it);
       else ++it;
     }
   }
@@ -500,7 +516,8 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
     for (std::size_t i = 0; i < n; ++i) {
       Proc& proc = snap.procs[order[i]];
       if (proc.rss_bytes == 0) break;
-      std::string cmdline = read_file(join_path(proc_root, std::to_string(proc.pid) + "/cmdline"), 512);
+      std::string cmdline =
+          read_file(join_path(join_path(proc_root, std::to_string(proc.pid)), "cmdline"), 512);
       for (char& c : cmdline) {
         if (c == '\0') c = ' ';
       }

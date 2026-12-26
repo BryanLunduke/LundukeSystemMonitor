@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <unordered_set>
 #include <vector>
 
 namespace lsm {
@@ -229,6 +230,15 @@ int show_text(Gtk::Widget& widget, const Cairo::RefPtr<Cairo::Context>& cr, cons
     int th = 0;
   };
   static std::vector<Cached> cache;
+  static std::unordered_set<const Gtk::Widget*> hooked;
+  if (hooked.insert(&widget).second) {
+    widget.signal_unrealize().connect([&widget] {
+      cache.erase(std::remove_if(cache.begin(), cache.end(),
+                                 [&](const Cached& hit) { return hit.widget == &widget; }),
+                  cache.end());
+      hooked.erase(&widget);
+    });
+  }
   const int width_key = max_w > 2 ? static_cast<int>(max_w) : 0;
   Glib::RefPtr<Pango::Layout> layout;
   int tw = 0;
@@ -252,7 +262,8 @@ int show_text(Gtk::Widget& widget, const Cairo::RefPtr<Cairo::Context>& cr, cons
     }
     layout->get_pixel_size(tw, th);
     cache.insert(cache.begin(), Cached{&widget, text, font, width_key, layout, tw, th});
-    if (cache.size() > 48) cache.pop_back();
+    // An expanded process list paints more labels than the old 48-slot cache.
+    if (cache.size() > 160) cache.pop_back();
   }
   double dx = x;
   if (align == Align::Right) dx = x - tw;
@@ -260,6 +271,17 @@ int show_text(Gtk::Widget& widget, const Cairo::RefPtr<Cairo::Context>& cr, cons
   cr->set_source_rgb(color.r, color.g, color.b);
   cr->move_to(dx, y);
   layout->show_in_cairo_context(cr);
+  return tw;
+}
+
+int text_width(Gtk::Widget& widget, const std::string& text, const std::string& font) {
+  if (text.empty()) return 0;
+  auto layout = widget.create_pango_layout(text);
+  design_text_resolution(layout);
+  layout->set_font_description(Pango::FontDescription(font));
+  int tw = 0;
+  int th = 0;
+  layout->get_pixel_size(tw, th);
   return tw;
 }
 
