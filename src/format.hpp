@@ -5,6 +5,7 @@
 
 #include "model.hpp"
 
+#include <cmath>
 #include <cstdarg>
 #include <cstdint>
 #include <string>
@@ -31,9 +32,11 @@ std::string summary_text(const Snapshot& snap, Page page, const Proc* selected);
 // 0 at lo, 1 at hi. History graphs use this with lo=0 and hi=1, so 70% memory
 // is 70% of the way up the plot, not pinned to either edge.
 inline double unit_scale(double v, double lo, double hi) {
+  if (!std::isfinite(v) || !std::isfinite(lo) || !std::isfinite(hi)) return 0;
   const double span = hi - lo;
   if (!(span > 0)) return 0;
   double t = (v - lo) / span;
+  if (!std::isfinite(t)) return 0;
   if (t < 0) t = 0;
   if (t > 1) t = 1;
   return t;

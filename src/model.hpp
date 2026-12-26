@@ -181,8 +181,14 @@ struct History {
 
   void push(double c, double k, double m, double mp, double r, double t) {
     auto add = [](std::vector<double>& v, double x) {
-      v.push_back(x);
-      if (v.size() > cap) v.erase(v.begin());
+      if (v.capacity() < cap) v.reserve(cap);
+      if (v.size() < cap) {
+        v.push_back(x);
+        return;
+      }
+      // Slide the window in place. Erasing the front moved every sample.
+      for (std::size_t i = 1; i < v.size(); ++i) v[i - 1] = v[i];
+      v.back() = x;
     };
     add(cpu, c);
     add(kernel, k);

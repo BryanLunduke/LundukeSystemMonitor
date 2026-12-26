@@ -98,6 +98,12 @@ void Sampler::run() {
     for (const Iface& iface : snap.ifaces) {
       if (!baseline_.count(iface.name)) baseline_[iface.name] = {iface.rx_bytes, iface.tx_bytes};
     }
+    // Drop counters for interfaces that left, so a long session with virtual
+    // devices cannot grow this map without bound.
+    for (auto it = baseline_.begin(); it != baseline_.end();) {
+      if (!find_iface(snap.ifaces, it->first)) it = baseline_.erase(it);
+      else ++it;
+    }
     if (const Iface* primary = find_iface(snap.ifaces, snap.primary_iface)) {
       auto it = baseline_.find(primary->name);
       if (it != baseline_.end()) {

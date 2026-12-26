@@ -91,4 +91,6 @@ int show_text(Gtk::Widget& widget, const Cairo::RefPtr<Cairo::Context>& cr, cons
               double x, double y, const std::string& font, Rgb color, Align align = Align::Left,
               double max_w = 0);
 
+int text_width(Gtk::Widget& widget, const std::string& text, const std::string& font);
+
 }  // namespace lsm
