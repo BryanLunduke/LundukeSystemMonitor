@@ -446,7 +446,7 @@ std::vector<FlatProc> flatten_processes(const std::vector<Proc>& procs,
     }
     const Proc& p = procs[static_cast<std::size_t>(i)];
     const std::string blob = lower_copy(p.name + " " + p.comm + " " + p.user + " " +
-                                         std::to_string(p.pid));
+                                         std::to_string(p.pid) + " " + p.cmdline);
     if (blob.find(needle) != std::string::npos) match[static_cast<std::size_t>(i)] = 1;
   }
 

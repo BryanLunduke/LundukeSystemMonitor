@@ -1,3 +1,16 @@
+lunduke-system-monitor (1.1.0-2) unstable; urgency=medium
+
+  * Per-core CPU percentages stay correct when /proc/stat lists cores out
+    of numeric order. A newly appeared core no longer clears the aggregate
+    CPU delta.
+  * Vanished network interfaces drop their session baselines. Oversized
+    PIDs are rejected, NaN and Inf readings are treated as zero, and
+    window teardown disconnects timers and drops Pango cache entries.
+  * The process filter matches command-line arguments, so a unique
+    argument such as 888001 finds sleep 888001.
+
+ -- Lunduke Journal <bryan@lunduke.com>  Sat, 26 Dec 2026 20:00:00 +0000
+
 lunduke-system-monitor (1.1.0-1) unstable; urgency=medium
 
   * Set the version to 1.1.0 for LCOS 1.1, in step with the other LCOS 1.1
