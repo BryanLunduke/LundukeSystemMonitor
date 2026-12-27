@@ -64,4 +64,4 @@ The binary is `build/lunduke-system-monitor`.
 ./packaging/build-deb.sh
 ```
 
-That produces `lunduke-system-monitor_1.1.0-1_amd64.deb`.
+That produces `lunduke-system-monitor_1.1.0-2_amd64.deb`.
