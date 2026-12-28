@@ -4,6 +4,7 @@
 #include "actions.hpp"
 #include "args.hpp"
 #include "format.hpp"
+#include "model.hpp"
 #include "parse.hpp"
 #include "sample.hpp"
 #include "settings.hpp"
@@ -973,6 +974,33 @@ int main() {
   }
   CHECK(!run_args({"--page"}).ok);
   CHECK(!run_args({"--page="}).ok);
+  // Every documented page name is accepted, in both spellings.
+  for (const char* name : {"overview", "cpu", "memory", "network", "processes"}) {
+    const lsm::ProgramArgs split = run_args({"--page", name});
+    CHECK(split.ok);
+    CHECK(split.page == name);
+    const lsm::ProgramArgs joined = run_args({(std::string("--page=") + name).c_str()});
+    CHECK(joined.ok);
+    CHECK(joined.page == name);
+    CHECK(std::string(lsm::page_id(lsm::page_from_id(name))) == name);
+  }
+  // An unknown page name is an error, not a silent fall back to Overview.
+  for (const char* bad : {"--page nope", "--page=nope", "--page CPU", "--page=Processes",
+                          "--page process", "--page overview2"}) {
+    std::vector<const char*> words;
+    std::string text = bad;
+    const auto sp = text.find(' ');
+    std::string first = text.substr(0, sp);
+    std::string second = sp == std::string::npos ? std::string() : text.substr(sp + 1);
+    words.push_back(first.c_str());
+    if (!second.empty()) words.push_back(second.c_str());
+    const lsm::ProgramArgs args = run_args(words);
+    CHECK(!args.ok);
+    CHECK(args.message.find("unknown page") == 0);
+    CHECK(args.message.find("processes") != std::string::npos);
+  }
+  CHECK(run_args({"--page", "nope"}).message ==
+        "unknown page nope (use overview, cpu, memory, network, or processes)");
   CHECK(!run_args({"--geometry"}).ok);
   CHECK(!run_args({"--geometry=10x10"}).ok);
   CHECK(!run_args({"--geometry=800x600extra"}).ok);
