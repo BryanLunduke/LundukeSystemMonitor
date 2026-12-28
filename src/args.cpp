@@ -107,6 +107,14 @@ ProgramArgs parse_program_args(int argc, char** argv) {
         out.message = "page looks like overview";
         return out;
       }
+      // page_from_id() maps anything unknown to Overview, so reject a typo
+      // here instead of silently opening Overview.
+      if (page != "overview" && page != "cpu" && page != "memory" && page != "network" &&
+          page != "processes") {
+        out.ok = false;
+        out.message = "unknown page " + page + " (use overview, cpu, memory, network, or processes)";
+        return out;
+      }
       out.page = page;
       continue;
     }

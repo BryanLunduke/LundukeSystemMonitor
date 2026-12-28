@@ -623,6 +623,54 @@ void MainWindow::save_snapshot() {
   dialog.add_button("_Save", Gtk::RESPONSE_ACCEPT);
   dialog.set_current_name("system-monitor.txt");
   dialog.set_do_overwrite_confirmation(true);
+  // The chooser's natural size is about 1096x822, which pushes Cancel and
+  // Save below a 1280x800 screen. Open smaller, and smaller still when the
+  // usable screen area cannot fit that.
+  int snap_w = 760;
+  int snap_h = 540;
+  if (GdkDisplay* display = gdk_display_get_default()) {
+    GdkMonitor* monitor = nullptr;
+    if (Glib::RefPtr<Gdk::Window> win = get_window()) {
+      monitor = gdk_display_get_monitor_at_window(display, win->gobj());
+    }
+    if (!monitor) monitor = gdk_display_get_primary_monitor(display);
+    if (!monitor && gdk_display_get_n_monitors(display) > 0) monitor = gdk_display_get_monitor(display, 0);
+    if (monitor) {
+      GdkRectangle area{};
+      gdk_monitor_get_workarea(monitor, &area);
+      if (area.width > 0) snap_w = std::min(snap_w, std::max(400, area.width - 80));
+      // Leave room for the title bar and a margin above and below.
+      if (area.height > 0) snap_h = std::min(snap_h, std::max(300, area.height - 120));
+    }
+  }
+  dialog.set_default_size(snap_w, snap_h);
+  // Cap the chooser at that size. Typing a path or confirming an overwrite
+  // makes GTK lay the chooser out again at its remembered size, which can
+  // be taller than the screen.
+  Gdk::Geometry snap_limits;
+  snap_limits.max_width = snap_w;
+  snap_limits.max_height = snap_h;
+  dialog.set_geometry_hints(dialog, snap_limits, Gdk::HINT_MAX_SIZE);
+  // GTK remembers the last file chooser size in GSettings
+  // (org.gtk.Settings.FileChooser window-size) and applies it when the
+  // dialog is mapped, which overrides the default size. A remembered size
+  // taller than the screen also makes the window manager maximize the
+  // dialog. Resize it on the first map, and once more when idle right
+  // after mapping, unmaximizing it if the window manager did that.
+  auto fit_snapshot_dialog = [&dialog, snap_w, snap_h] {
+    if (dialog.is_maximized()) dialog.unmaximize();
+    dialog.resize(snap_w, snap_h);
+  };
+  dialog.signal_map().connect(
+      [&dialog, fit_snapshot_dialog, sized = false]() mutable {
+        if (sized) return;
+        sized = true;
+        fit_snapshot_dialog();
+        Glib::signal_idle().connect_once([&dialog, fit_snapshot_dialog] {
+          if (dialog.get_mapped()) fit_snapshot_dialog();
+        });
+      },
+      false);
   if (dialog.run() != Gtk::RESPONSE_ACCEPT) return;
   std::ofstream out(dialog.get_filename());
   if (!out) {

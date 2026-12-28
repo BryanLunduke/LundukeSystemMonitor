@@ -1,3 +1,12 @@
+lunduke-system-monitor (1.1.0-4) unstable; urgency=medium
+
+  * Save Snapshot opens a smaller file chooser, capped to the usable screen
+    area, so Cancel and Save stay on screen at 1280x800 and 1024x768.
+  * An unknown --page name is an error: it prints the valid page names and
+    exits 2 instead of silently opening Overview.
+
+ -- Lunduke Journal <bryan@lunduke.com>  Mon, 28 Dec 2026 13:09:26 -0600
+
 lunduke-system-monitor (1.1.0-3) unstable; urgency=medium
 
   * The parser test no longer reads an emptied CPU list, and the exercise
