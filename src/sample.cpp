@@ -22,6 +22,17 @@
 namespace lsm {
 namespace {
 
+// Shorten text to at most max_bytes without cutting a multi-byte UTF-8
+// character in half. A trailing incomplete sequence is dropped whole.
+void truncate_utf8(std::string& text, std::size_t max_bytes) {
+  if (text.size() <= max_bytes) return;
+  std::size_t end = max_bytes;
+  // Back up over continuation bytes (10xxxxxx) to the start of the character
+  // that crosses the limit.
+  while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) --end;
+  text.resize(end);
+}
+
 double mono_seconds() {
   timespec ts{};
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -456,7 +467,7 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
             if (c == '\0') c = ' ';
           }
           while (!cmdline.empty() && cmdline.back() == ' ') cmdline.pop_back();
-          if (cmdline.size() > 180) cmdline.resize(180);
+          truncate_utf8(cmdline, 180);
           proc.cmdline = cmdline;
           proc.name = display_name(st.comm, cmdline);
           proc.uid = owner_of(pid_dir);
@@ -522,7 +533,7 @@ Snapshot sample_once(const std::string& proc_root, const std::string& sys_root, 
         if (c == '\0') c = ' ';
       }
       while (!cmdline.empty() && cmdline.back() == ' ') cmdline.pop_back();
-      if (cmdline.size() > 180) cmdline.resize(180);
+      truncate_utf8(cmdline, 180);
       proc.cmdline = cmdline;
       proc.name = display_name(proc.comm, cmdline);
     }

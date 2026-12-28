@@ -353,7 +353,7 @@ void MainWindow::build_menu() {
   }
   view_menu->append(*interval);
   sep(view_menu);
-  compact_item_ = Gtk::manage(new Gtk::CheckMenuItem("_Compact Mode", true));
+  compact_item_ = Gtk::manage(new Gtk::CheckMenuItem("Compact Mo_de", true));
   compact_item_->add_accelerator("activate", accel_, GDK_KEY_m, Gdk::CONTROL_MASK, Gtk::ACCEL_VISIBLE);
   view_menu->append(*compact_item_);
   compact_item_->signal_toggled().connect([this] {
@@ -381,15 +381,19 @@ void MainWindow::build_menu() {
   auto* process_menu = Gtk::manage(new Gtk::Menu());
   auto* process = Gtk::manage(new Gtk::MenuItem("_Process", true));
   process->set_submenu(*process_menu);
-  auto* end = item(process_menu, "End _Task");
-  end->signal_activate().connect([this] { end_selected(SIGTERM); });
-  auto* kill = item(process_menu, "_Kill");
-  kill->signal_activate().connect([this] { end_selected(SIGKILL); });
+  // Selection can change between samples (a click, or a filter edit), so
+  // re-check it each time the Process menu opens.
+  process_menu->signal_map().connect([this] { update_process_actions(); });
+  end_item_ = item(process_menu, "End _Task");
+  end_item_->signal_activate().connect([this] { end_selected(SIGTERM); });
+  kill_item_ = item(process_menu, "_Kill");
+  kill_item_->signal_activate().connect([this] { end_selected(SIGKILL); });
   sep(process_menu);
-  auto* priority = Gtk::manage(new Gtk::MenuItem("_Priority", true));
+  priority_item_ = Gtk::manage(new Gtk::MenuItem("_Priority", true));
+  auto* priority = priority_item_;
   auto* priority_menu = Gtk::manage(new Gtk::Menu());
   priority->set_submenu(*priority_menu);
-  const char* nice_labels[] = {"_High", "A_bove Normal", "_Normal", "Be_low Normal", "_Low"};
+  const char* nice_labels[] = {"_High", "A_bove Normal", "_Normal", "Be_low Normal", "Lo_w"};
   const int nice_values[] = {-5, -1, 0, 5, 10};
   for (int i = 0; i < 5; ++i) {
     auto* nice = item(priority_menu, nice_labels[i]);
@@ -421,6 +425,16 @@ void MainWindow::build_menu() {
   auto* about = item(help_menu, "_About");
   about->signal_activate().connect([this] { show_about(); });
   menubar_.append(*help);
+  update_process_actions();
+}
+
+void MainWindow::update_process_actions() {
+  // End Task, Kill, and Priority only act on a process the user can see.
+  // Off the Processes page the old selection is hidden, so disarm them.
+  const bool armed = page_ == Page::Processes && processes_.selected() != nullptr;
+  if (end_item_) end_item_->set_sensitive(armed);
+  if (kill_item_) kill_item_->set_sensitive(armed);
+  if (priority_item_) priority_item_->set_sensitive(armed);
 }
 
 void MainWindow::set_page(Page page, bool from_menu) {
@@ -444,6 +458,7 @@ void MainWindow::set_page(Page page, bool from_menu) {
     child->show();
     stack_.set_visible_child(*child);
   }
+  update_process_actions();
   if (!closing_) settings_.save();
 }
 
@@ -557,6 +572,7 @@ void MainWindow::refresh() {
   status_.set_state(&snap_, wide, notice);
   status_.queue_draw();
   note_shown_sample(snap_);
+  update_process_actions();
 }
 
 void MainWindow::kick_ease() {
@@ -606,6 +622,7 @@ void MainWindow::save_snapshot() {
   dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
   dialog.add_button("_Save", Gtk::RESPONSE_ACCEPT);
   dialog.set_current_name("system-monitor.txt");
+  dialog.set_do_overwrite_confirmation(true);
   if (dialog.run() != Gtk::RESPONSE_ACCEPT) return;
   std::ofstream out(dialog.get_filename());
   if (!out) {
@@ -624,6 +641,7 @@ void MainWindow::copy_summary() {
 }
 
 void MainWindow::end_selected(int sig) {
+  if (page_ != Page::Processes) return;
   const Proc* proc = processes_.selected();
   if (!proc) {
     notify("Select a process first");
@@ -647,6 +665,7 @@ void MainWindow::end_selected(int sig) {
 }
 
 void MainWindow::renice_selected(int nice_value) {
+  if (page_ != Page::Processes) return;
   const Proc* proc = processes_.selected();
   if (!proc) {
     notify("Select a process first");

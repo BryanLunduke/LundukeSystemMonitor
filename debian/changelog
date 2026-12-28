@@ -1,3 +1,19 @@
+lunduke-system-monitor (1.1.0-3) unstable; urgency=medium
+
+  * The parser test no longer reads an emptied CPU list, and the exercise
+    test uses xfwm4 when openbox is not installed, so meson test and
+    dpkg-buildpackage pass.
+  * Sampler state changes take the wait lock before waking the thread, so
+    Quit while paused and Resume cannot lose a wakeup. A shorter update
+    interval now applies immediately.
+  * Process, End Task, Kill, and Priority act only on the Processes page.
+    Delete on the process list no longer types a control character into
+    the filter.
+  * Long command lines are shortened without splitting a UTF-8 character.
+    Save Snapshot asks before overwriting a file. Build-Depends lists
+    xauth. View and Priority menu mnemonics are unique.
+ -- Lunduke Journal <bryan@lunduke.com>  Mon, 28 Dec 2026 12:16:34 -0600
+
 lunduke-system-monitor (1.1.0-2) unstable; urgency=medium
 
   * Per-core CPU percentages stay correct when /proc/stat lists cores out
