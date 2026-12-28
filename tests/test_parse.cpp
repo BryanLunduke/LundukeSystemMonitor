@@ -8,6 +8,7 @@
 #include "sample.hpp"
 #include "settings.hpp"
 
+#include <glib.h>
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -436,7 +437,9 @@ int main() {
   CHECK(again.has_delta);
   CHECK(again.cpu_busy == 0);
 
-  CHECK(!lsm::parse_stat("", cpus));
+  std::vector<lsm::CpuTimes> empty_cpus;
+  CHECK(!lsm::parse_stat("", empty_cpus));
+  CHECK(empty_cpus.empty());
   CHECK(!lsm::parse_netdev("not a table\n", ifaces));
 
   lsm::Settings settings;
@@ -998,6 +1001,78 @@ int main() {
   }
   CHECK(run_args({"--g-fatal-warnings"}).ok);
   CHECK(run_args({"--disable-crash-handler"}).ok);
+
+  // L1: a command line longer than 180 bytes is cut on a UTF-8 boundary.
+  {
+    const std::string tree = std::string(dir) + "/utf8-tree";
+    std::filesystem::remove_all(tree);
+    std::filesystem::copy(std::string(FIXTURE_DIR), tree, std::filesystem::copy_options::recursive);
+    const std::string proc = tree + "/proc";
+    const std::string sys = tree + "/sys";
+    auto cmdline_of = [&](const std::string& bytes) {
+      {
+        std::ofstream cmd(proc + "/42/cmdline", std::ios::binary);
+        cmd.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        cmd.put('\0');
+      }
+      lsm::SampleOptions full;
+      full.processes = lsm::ProcessDetail::Full;
+      lsm::Snapshot snap = lsm::sample_once(proc, sys, nullptr, full);
+      for (const lsm::Proc& row : snap.procs) {
+        if (row.pid == 42) return row.cmdline;
+      }
+      return std::string("<missing>");
+    };
+    // 179 ASCII bytes followed by a 3-byte euro sign straddling byte 180.
+    std::string euro = std::string(179, 'a') + "\xe2\x82\xac" + "tail";
+    std::string cut = cmdline_of(euro);
+    CHECK(cut.size() == 179);
+    CHECK(g_utf8_validate(cut.c_str(), static_cast<gssize>(cut.size()), nullptr));
+    // 177 ASCII bytes followed by euro: the whole character ends at byte 180.
+    std::string fits = std::string(177, 'b') + "\xe2\x82\xac" + "tail";
+    cut = cmdline_of(fits);
+    CHECK(cut == std::string(177, 'b') + "\xe2\x82\xac");
+    // 178 ASCII bytes followed by euro: the euro crosses byte 180 and is dropped.
+    std::string cross = std::string(178, 'f') + "\xe2\x82\xac" + "tail";
+    cut = cmdline_of(cross);
+    CHECK(cut == std::string(178, 'f'));
+    CHECK(g_utf8_validate(cut.c_str(), static_cast<gssize>(cut.size()), nullptr));
+    CHECK(g_utf8_validate(cut.c_str(), static_cast<gssize>(cut.size()), nullptr));
+    // 179 ASCII bytes followed by a 2-byte character.
+    std::string two = std::string(179, 'c') + "\xc3\xa9" + "zz";
+    cut = cmdline_of(two);
+    CHECK(cut.size() == 179);
+    CHECK(g_utf8_validate(cut.c_str(), static_cast<gssize>(cut.size()), nullptr));
+    // A 4-byte character starting at byte 177.
+    std::string four = std::string(177, 'd') + "\xf0\x9f\x98\x80" + "zz";
+    cut = cmdline_of(four);
+    CHECK(cut.size() == 177);
+    CHECK(g_utf8_validate(cut.c_str(), static_cast<gssize>(cut.size()), nullptr));
+    // Plain ASCII still truncates at exactly 180.
+    cut = cmdline_of(std::string(200, 'e'));
+    CHECK(cut.size() == 180);
+    // The memory page reads command lines of the largest processes too.
+    {
+      std::ofstream cmd(proc + "/42/cmdline", std::ios::binary);
+      cmd.write(euro.data(), static_cast<std::streamsize>(euro.size()));
+      cmd.put('\0');
+      std::ofstream statm(proc + "/42/statm");
+      statm << "100 90 10 1 0 20 0\n";
+    }
+    lsm::SampleOptions resident;
+    resident.processes = lsm::ProcessDetail::Resident;
+    lsm::Snapshot mem = lsm::sample_once(proc, sys, nullptr, resident);
+    bool saw = false;
+    for (const lsm::Proc& row : mem.procs) {
+      if (row.pid == 42 && !row.cmdline.empty()) {
+        saw = true;
+        CHECK(row.cmdline.size() == 179);
+        CHECK(g_utf8_validate(row.cmdline.c_str(), static_cast<gssize>(row.cmdline.size()), nullptr));
+      }
+    }
+    CHECK(saw);
+    std::filesystem::remove_all(tree);
+  }
 
   if (failures) {
     std::cerr << failures << " checks failed\n";

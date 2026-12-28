@@ -38,6 +38,16 @@ test_parse = executable(
 )
 test('parsers', test_parse, timeout: 60)
 
+test_sampler = executable(
+  'test_sampler',
+  'tests/test_sampler.cpp',
+  'src/sampler.cpp',
+  core_src,
+  include_directories: inc,
+  dependencies: [glibmm, thread_dep],
+)
+test('sampler', test_sampler, timeout: 150)
+
 test_draw = executable(
   'test_draw',
   'tests/test_draw.cpp',
@@ -70,7 +80,11 @@ monitor = executable(
 
 lsan = 'LSAN_OPTIONS=suppressions=' + meson.project_source_root() / 'tests/lsan.supp'
 xdotool = find_program('xdotool', required: false)
-if xdotool.found()
+openbox = find_program('openbox', required: false)
+xfwm4 = find_program('xfwm4', required: false)
+# The exercise drives keys through a window manager. Without one, bare Xvfb
+# never focuses the window and xdotool fails, so skip the test instead.
+if xdotool.found() and (openbox.found() or xfwm4.found())
   test(
     'exercise',
     find_program('sh'),

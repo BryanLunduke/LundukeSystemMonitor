@@ -19,23 +19,38 @@ fail() {
   exit 1
 }
 # A window manager is what lets key events land. Bare Xvfb reports no focus.
-obcfg=/tmp/lsm-ob.xml
-if [ -f "$obcfg" ]; then
-  openbox --sm-disable --config-file "$obcfg" >/tmp/lsm-exercise-ob.log 2>&1 &
+# Prefer openbox. Fall back to xfwm4, which also focuses key events.
+if command -v openbox >/dev/null 2>&1; then
+  obcfg=/tmp/lsm-ob.xml
+  if [ -f "$obcfg" ]; then
+    openbox --sm-disable --config-file "$obcfg" >/tmp/lsm-exercise-ob.log 2>&1 &
+  else
+    openbox --sm-disable >/tmp/lsm-exercise-ob.log 2>&1 &
+  fi
+  ob=$!
+elif command -v xfwm4 >/dev/null 2>&1; then
+  xfwm4 --compositor=off >/tmp/lsm-exercise-ob.log 2>&1 &
+  ob=$!
 else
-  openbox --sm-disable >/tmp/lsm-exercise-ob.log 2>&1 &
+  echo "exercise: skipped (no openbox or xfwm4)"
+  rm -rf "$home"
+  exit 77
 fi
-ob=$!
 sleep 0.3
 HOME="$home" XDG_CONFIG_HOME="$home" GTK_THEME=Clearlooks-Phenix \
   "$bin" --geometry 480x400 --interval-ms 1000 --page overview \
   >/tmp/lsm-exercise.out 2>/tmp/lsm-exercise.err &
 pid=$!
-sleep 0.8
+# Sanitizer builds can take a few seconds to map the window, so poll.
 wid=
-for id in $(xdotool search --name "System Monitor" || true); do
-  w=$(xwininfo -id "$id" 2>/dev/null | awk '/Width:/ {print $2; exit}')
-  if [ "${w:-0}" -gt 200 ]; then wid=$id; break; fi
+tries=0
+while [ -z "$wid" ] && [ "$tries" -lt 40 ]; do
+  sleep 0.25
+  tries=$((tries + 1))
+  for id in $(xdotool search --name "System Monitor" || true); do
+    w=$(xwininfo -id "$id" 2>/dev/null | awk '/Width:/ {print $2; exit}')
+    if [ "${w:-0}" -gt 200 ]; then wid=$id; break; fi
+  done
 done
 if [ -z "$wid" ]; then fail "window did not appear"; fi
 xdotool windowactivate --sync "$wid"

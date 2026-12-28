@@ -13,6 +13,7 @@
 #include <gtkmm/checkmenuitem.h>
 #include <gtkmm/drawingarea.h>
 #include <gtkmm/menubar.h>
+#include <gtkmm/menuitem.h>
 #include <gtkmm/radiomenuitem.h>
 #include <gtkmm/stack.h>
 #include <gtkmm/window.h>
@@ -74,6 +75,7 @@ class MainWindow : public Gtk::Window {
   void save_snapshot();
   void end_selected(int sig);
   void renice_selected(int nice_value);
+  void update_process_actions();
   void save_process_prefs();
   void show_about();
   void notify(const std::string& text);
@@ -118,6 +120,9 @@ class MainWindow : public Gtk::Window {
   Gtk::CheckMenuItem* compact_item_ = nullptr;
   Gtk::CheckMenuItem* confirm_item_ = nullptr;
   Gtk::CheckMenuItem* pause_item_ = nullptr;
+  Gtk::MenuItem* end_item_ = nullptr;
+  Gtk::MenuItem* kill_item_ = nullptr;
+  Gtk::MenuItem* priority_item_ = nullptr;
   int interval_values_[4] = {500, 1000, 2000, 5000};
 
   Gtk::Box root_{Gtk::ORIENTATION_VERTICAL, 0};

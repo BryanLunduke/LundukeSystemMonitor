@@ -8,7 +8,8 @@ Build-Depends: debhelper-compat (= 13),
                pkg-config,
                g++,
                libgtkmm-3.0-dev (>= 3.24),
-               xvfb
+               xvfb,
+               xauth
 Standards-Version: 4.6.2
 Rules-Requires-Root: no
 Homepage: https://github.com/BryanLunduke/LundukeSystemMonitor

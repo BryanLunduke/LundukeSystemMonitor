@@ -31,7 +31,12 @@ void Sampler::start() {
 }
 
 void Sampler::stop() {
-  stop_ = true;
+  {
+    // Take wait_mu_ so the flag cannot change between the waiter checking
+    // its predicate and going to sleep, which would lose this wakeup.
+    std::lock_guard<std::mutex> lock(wait_mu_);
+    stop_ = true;
+  }
   cv_.notify_all();
   if (thread_.joinable()) thread_.join();
 }
@@ -39,22 +44,37 @@ void Sampler::stop() {
 void Sampler::set_interval_ms(int ms) {
   if (ms < 200) ms = 200;
   if (ms > 30000) ms = 30000;
-  interval_ms_ = ms;
+  {
+    std::lock_guard<std::mutex> lock(wait_mu_);
+    interval_ms_ = ms;
+    // Wake the current sleep so a shorter interval applies now instead of
+    // after the previous, possibly long, wait runs out.
+    kick_.fetch_add(1);
+  }
   cv_.notify_all();
 }
 
 void Sampler::set_paused(bool paused) {
-  paused_ = paused;
+  {
+    std::lock_guard<std::mutex> lock(wait_mu_);
+    paused_ = paused;
+  }
   cv_.notify_all();
 }
 
 bool Sampler::set_detail(int detail) {
   if (detail < -1) detail = -1;
   if (detail > 2) detail = 2;
-  const int previous = detail_.exchange(detail);
-  if (previous == detail) return false;
-  const bool increasing = detail > previous;
-  const int token = kick_.fetch_add(1) + 1;
+  int previous = 0;
+  bool increasing = false;
+  int token = 0;
+  {
+    std::lock_guard<std::mutex> lock(wait_mu_);
+    previous = detail_.exchange(detail);
+    if (previous == detail) return false;
+    increasing = detail > previous;
+    token = kick_.fetch_add(1) + 1;
+  }
   cv_.notify_all();
   // While updates are paused the sampler will not publish, so waiting would
   // freeze the window for the whole timeout. The new detail is used on resume.

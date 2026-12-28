@@ -73,6 +73,17 @@ Columns make_columns(double width, bool expanded) {
   return c;
 }
 
+bool printable_text(const GdkEventKey* event) {
+  if (event->string == nullptr || event->string[0] == '\0') return false;
+  const gunichar ch = gdk_keyval_to_unicode(event->keyval);
+  if (ch != 0 && !g_unichar_isprint(ch)) return false;
+  if (!g_utf8_validate(event->string, -1, nullptr)) return false;
+  for (const char* p = event->string; *p != '\0'; p = g_utf8_next_char(p)) {
+    if (!g_unichar_isprint(g_utf8_get_char(p))) return false;
+  }
+  return true;
+}
+
 // Dead keys sit in three blocks in the X keysym list, with other keysyms
 // between them. A range check keeps the compose sequence out of the filter
 // text until the entry's input method turns it into a character.
@@ -626,8 +637,12 @@ bool ProcessPage::Impl::List::on_key_press_event(GdkEventKey* event) {
     host_->filter_.event(reinterpret_cast<GdkEvent*>(event));
     return true;
   }
+  // Delete and keypad Delete arrive as the string "\x7f" on X11. They are
+  // not text, so they must not land in the filter and hide every process.
+  if (event->keyval == GDK_KEY_Delete || event->keyval == GDK_KEY_KP_Delete) return true;
   // A printable key starts the filter, the same as typing into the box.
-  if (event->string != nullptr && event->string[0] != '\0') {
+  // Other control characters, and anything that is not valid text, are ignored.
+  if (event->string != nullptr && event->string[0] != '\0' && printable_text(event)) {
     host_->filter_.grab_focus();
     host_->filter_.set_text(host_->filter_.get_text() + event->string);
     host_->filter_.set_position(-1);
