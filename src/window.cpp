@@ -661,17 +661,40 @@ void MainWindow::save_snapshot() {
     if (dialog.is_maximized()) dialog.unmaximize();
     dialog.resize(snap_w, snap_h);
   };
-  dialog.signal_map().connect(
-      [&dialog, fit_snapshot_dialog, sized = false]() mutable {
-        if (sized) return;
+  // The idle callback refers to the stack-allocated dialog. Cancel it when
+  // the modal loop ends, including when the user closes the dialog before
+  // the main loop becomes idle. The destructor also covers exceptions.
+  struct SnapshotIdle {
+    sigc::connection connection;
+    sigc::connection map_connection;
+    bool closed = false;
+
+    SnapshotIdle() = default;
+    SnapshotIdle(const SnapshotIdle&) = delete;
+    SnapshotIdle& operator=(const SnapshotIdle&) = delete;
+    ~SnapshotIdle() { close(); }
+
+    void close() {
+      closed = true;
+      if (map_connection.connected()) map_connection.disconnect();
+      if (connection.connected()) connection.disconnect();
+    }
+  } resize_idle;
+
+  resize_idle.map_connection = dialog.signal_map().connect(
+      [&dialog, &resize_idle, fit_snapshot_dialog, sized = false]() mutable {
+        if (sized || resize_idle.closed) return;
         sized = true;
         fit_snapshot_dialog();
-        Glib::signal_idle().connect_once([&dialog, fit_snapshot_dialog] {
+        resize_idle.connection = Glib::signal_idle().connect([&dialog, fit_snapshot_dialog] {
           if (dialog.get_mapped()) fit_snapshot_dialog();
+          return false;
         });
       },
       false);
-  if (dialog.run() != Gtk::RESPONSE_ACCEPT) return;
+  const int response = dialog.run();
+  resize_idle.close();
+  if (response != Gtk::RESPONSE_ACCEPT) return;
   std::ofstream out(dialog.get_filename());
   if (!out) {
     notify("Could not save the snapshot");
