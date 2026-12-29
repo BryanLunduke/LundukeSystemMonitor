@@ -103,6 +103,32 @@ test(
   env: [lsan],
 )
 
+snapshot_test = executable(
+  'test_snapshot_dialog',
+  [
+    'tests/test_snapshot_dialog.cpp',
+    'src/window.cpp',
+    'src/sampler.cpp',
+    'src/draw.cpp',
+    'src/page_overview.cpp',
+    'src/page_cpu.cpp',
+    'src/page_memory.cpp',
+    'src/page_network.cpp',
+    'src/page_processes.cpp',
+    core_src,
+  ],
+  include_directories: inc,
+  dependencies: [gtkmm, glibmm, thread_dep],
+)
+test(
+  'snapshot-dialog',
+  find_program('sh'),
+  args: [meson.current_source_dir() / 'tests/snapshot_dialog.sh', snapshot_test.full_path()],
+  timeout: 60,
+  is_parallel: false,
+  env: [lsan],
+)
+
 install_data(
   'data/org.lunduke.SystemMonitor.desktop',
   install_dir: get_option('datadir') / 'applications',

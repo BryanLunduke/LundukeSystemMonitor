@@ -1,3 +1,11 @@
+lunduke-system-monitor (1.1.0-5) unstable; urgency=medium
+
+  * Save Snapshot no longer crashes when its dialog is closed immediately
+    after opening. The pending resize callback is cancelled when the dialog
+    closes, and a normal open still sizes the dialog to 760x540.
+
+ -- Lunduke Journal <bryan@lunduke.com>  Mon, 28 Dec 2026 20:01:02 -0600
+
 lunduke-system-monitor (1.1.0-4) unstable; urgency=medium
 
   * Save Snapshot opens a smaller file chooser, capped to the usable screen
